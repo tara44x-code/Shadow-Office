@@ -64,6 +64,7 @@ public class MainActivity extends Activity {
     private Speech speech;
     private Updater updater;
     private long left;
+    private boolean away;
     private volatile long pickAt = -99999;
 
     @Override protected void onCreate(Bundle state) {
@@ -130,6 +131,9 @@ public class MainActivity extends Activity {
         if (lock.on()) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE); else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
 
+    // أندرويد يؤخر onStop، فالرجوع السريع بعد زر الشاشة الرئيسية لا يمر به. لذلك نسجل الخروج هنا أيضاً
+    @Override protected void onUserLeaveHint() { super.onUserLeaveHint(); if (SystemClock.elapsedRealtime() - pickAt > 5000) away = true; }
+    @Override protected void onResume() { super.onResume(); if (away) { away = false; lock.lock(); } }
     @Override protected void onStop() { super.onStop(); left = SystemClock.elapsedRealtime(); }
     @Override protected void onStart() {
         super.onStart();
