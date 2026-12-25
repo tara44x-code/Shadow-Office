@@ -25,7 +25,7 @@ const until = async (ev, js, re, ms = 12000) => { const t = Date.now(); let v; d
 // بعد إقلاع المحاكي قد لا تصل اللمسات للنافذة، فنعيد الإرسال فقط إذا لم يصل أي حدث
 const swipe = async (ev, ...a) => { for (let i = 0; i < 4; i++) { const n = await ev('__ev.length'); adb('shell', 'input', 'swipe', ...a, 250); await W(300); if (await ev('__ev.length') > n) return; console.log('   لم تصل اللمسة، إعادة'); await W(3000); } };
 const run = async () => {
-  adb('shell', 'wm', 'size', '720x1560'); adb('shell', 'wm', 'density', '280'); adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1'); adb('install', '-r', apk('debug')); adb('logcat', '-c'); adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`);
+  adb('shell', 'wm', 'size', '720x1560'); adb('shell', 'wm', 'density', '280'); adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1'); adb('install', '-r', apk('debug')); adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1'); adb('logcat', '-c'); adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`);
   let ev = await connect(); await W(6000); shot('1-home'); console.log('WebView', await ev('navigator.userAgent.match(/Chrome\\/\\d+/)[0]'));
   const dpr = await ev('devicePixelRatio'), [sw, sh] = [720, 1560];
   ok('الأشرطة لا تغطي الواجهة', await ev('innerHeight*devicePixelRatio') < sh - 20, [await ev('innerHeight'), dpr, sh]);
@@ -44,7 +44,7 @@ const run = async () => {
   await W(800); adb('shell', 'am', 'force-stop', PKG); adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`); ev = await connect(); ok('الملفات تبقى بعد إغلاق التطبيق', await ev("(async()=>{const l=await shadow.list();return l.length===3&&l.some(m=>/hello/.test(m.pv))})()"));
   const ext = async (n, js, re) => { await ev(js); await W(4000); const t = top(); ok(n, re.test(t), t); shot(n.replace(/ /g, '-')); adb('shell', 'input', 'keyevent', '4'); await W(1500); if (!top().includes(PKG)) { adb('shell', 'input', 'keyevent', '4'); await W(1500); } };
   await ext('نافذة الحفظ', "Native.saveFile('a.txt','text/plain','aGk=')", /documentsui/i); await ext('نافذة المشاركة', "Native.shareFile('a.txt','text/plain','aGk=')", /chooser|resolver/i); await ext('نافذة PDF', "Native.printHtml('t','<p dir=rtl>مرحبا</p>')", /print/i); await ext('نافذة PDF مرة ثانية', "Native.printHtml('t','<p dir=rtl>مرحبا</p>')", /print/i);
-  adb('shell', 'cmd', 'uimode', 'night', 'yes'); await W(1500); ok('الثيم يتبع الجهاز', await ev("document.documentElement.dataset.theme") === 'dark'); shot('7-dark');
+  adb('shell', 'cmd', 'uimode', 'night', 'yes'); await W(1500); ok('الثيم يتبع الجهاز', await ev("document.documentElement.dataset.theme") === 'dark'); ok('الشريط السفلي ثابت بعد تغيير الثيم', Math.abs(await ev('innerHeight') - full) < 3, [await ev('innerHeight'), full]); shot('7-dark');
   adb('install', '-r', apk('release')); adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`); await W(6000); shot('8-release'); ok('النسخة النهائية تعمل فوق القديمة', top().includes(PKG));
   const log = adb('logcat', '-d'); writeFileSync(`${OUT}/logcat.txt`, log); ok('بدون انهيار', !new RegExp(`FATAL EXCEPTION[\\s\\S]{0,300}${PKG}`).test(log));
 };

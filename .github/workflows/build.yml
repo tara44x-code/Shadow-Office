@@ -8,6 +8,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy: { fail-fast: false, matrix: { api: [30, 34, 35] } }
     env: { BUILD_NO: "${{ github.run_number }}" }
     steps:
       - uses: actions/checkout@v4
@@ -25,7 +26,7 @@ jobs:
       - name: Test on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           cores: 4
@@ -41,11 +42,11 @@ jobs:
           for f in tests/out/device/*.png; do [ -f "$f" ] && convert "$f" -resize 300x -quality 60 /tmp/s.jpg && echo "IMG $(basename "$f" .png) $(base64 -w0 /tmp/s.jpg)"; done; true
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: device-test, path: tests/out/device }
+        with: { name: "device-test-${{ matrix.api }}", path: tests/out/device }
       - name: Prepare APK
         run: cp app/build/outputs/apk/release/app-release.apk Shadow-Office.apk
       - uses: actions/upload-artifact@v4
-        with: { name: Shadow-Office, path: Shadow-Office.apk }
+        with: { name: "Shadow-Office-${{ matrix.api }}", path: Shadow-Office.apk }
       # النشر في صفحة Releases يبدأ بيد صاحب المستودع فقط: Actions ثم Build APK ثم Run workflow
       - name: Publish release
         if: github.event_name == 'workflow_dispatch'
