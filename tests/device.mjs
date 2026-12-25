@@ -20,6 +20,8 @@ async function connect() {
   } throw new Error('الواجهة لم تعمل');
 }
 const pdf = n => { const o = ['<</Type/Catalog/Pages 2 0 R>>', `<</Type/Pages/Count ${n}/Kids[${[...Array(n)].map((_, i) => `${4 + i * 2} 0 R`).join(' ')}]>>`, '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>']; for (let i = 0; i < n; i++) { const s = `BT /F1 60 Tf 90 600 Td (PDF page ${i + 1}) Tj ET`; o.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5 + i * 2} 0 R>>`, `<</Length ${s.length}>>stream\n${s}\nendstream`); } let b = '%PDF-1.4\n'; const at = []; o.forEach((s, i) => { at.push(b.length); b += `${i + 1} 0 obj${s}endobj\n`; }); const xr = b.length; b += `xref\n0 ${o.length + 1}\n0000000000 65535 f \n${at.map(a => String(a).padStart(10, '0') + ' 00000 n \n').join('')}trailer<</Size ${o.length + 1}/Root 1 0 R>>\nstartxref\n${xr}\n%%EOF`; return b; };
+// ينتظر حتى يتحقق الشرط ويطبع الزمن
+const until = async (ev, js, re, ms = 12000) => { const t = Date.now(); let v; do { v = String(await ev(js)); if (re.test(v)) { console.log(`   (${Date.now() - t}ms)`); return true; } await W(150); } while (Date.now() - t < ms); console.log('   آخر قيمة:', v, 'الأحداث:', await ev('JSON.stringify(window.__ev||[])')); return false; };
 const run = async () => {
   adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1'); adb('install', '-r', apk('debug')); adb('logcat', '-c'); adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`);
   let ev = await connect(); await W(1500); shot('1-home'); console.log('WebView', await ev('navigator.userAgent.match(/Chrome\\/\\d+/)[0]'));
@@ -27,13 +29,14 @@ const run = async () => {
   ok('الأشرطة لا تغطي الواجهة', await ev('innerHeight*devicePixelRatio') < sh - 20, [await ev('innerHeight'), dpr, sh]);
   const book = "(()=>{const b=document.querySelector('.book');return b?b.dataset.page+'/'+b.dataset.count:'none'})()";
   await ev("(async()=>{const g=(await shadow.list())[0];await shadow.nav.go('read',g.id)})()"); await W(1500); ok('القارئ', /^0\/[2-9]/.test(await ev(book)), await ev(book)); shot('2-reader');
+  await ev("window.__ev=[];for(const t of ['pointerdown','pointermove','pointerup','pointercancel'])addEventListener(t,e=>__ev.push(t.slice(7)+Math.round(e.clientX)+'@'+Math.round(e.timeStamp)),true);1"); console.log('إطارات/ثانية', await ev("new Promise(r=>{let n=0;const t=performance.now();const f=()=>{n++;performance.now()-t<2000?requestAnimationFrame(f):r(n/2)};f()})"));
   const x1 = Math.round(sw * .15), x2 = Math.round(sw * .85), y = Math.round(sh * .5);
-  adb('shell', 'input', 'swipe', x1, y, x2, y, 250); await W(1800); ok('السحب باللمس يقلب الصفحة', /^1\//.test(await ev(book)), await ev(book)); shot('3-turned');
-  adb('shell', 'input', 'swipe', x2, y, x1, y, 250); await W(1800); ok('السحب للخلف', /^0\//.test(await ev(book)), await ev(book));
+  adb('shell', 'input', 'swipe', x1, y, x2, y, 250); ok('السحب باللمس يقلب الصفحة', await until(ev, book, /^1\//)); shot('3-turned');
+  adb('shell', 'input', 'swipe', x2, y, x1, y, 250); ok('السحب للخلف', await until(ev, book, /^0\//));
   adb('shell', 'input', 'keyevent', '4'); await W(900); ok('زر الرجوع', await ev("document.querySelector('#app').dataset.screen") === 'home');
   await ev(`(async()=>{const m=await shadow.importFile(new File([${JSON.stringify(pdf(3))}],'test.pdf'));await shadow.nav.go('read',m.id)})()`); await W(2500);
   ok('فتح PDF', await ev(book) === '0/3', await ev(book)); ok('رسم صفحة PDF', await ev("(document.querySelector('.pg[style*=\"visibility: visible\"] img')||document.querySelector('.pg img'))?.naturalWidth||0") > 300); shot('4-pdf');
-  adb('shell', 'input', 'swipe', x1, y, x2, y, 250); await W(1800); ok('تقليب PDF', await ev(book) === '1/3', await ev(book)); shot('5-pdf2'); adb('shell', 'input', 'keyevent', '4'); await W(800);
+  adb('shell', 'input', 'swipe', x1, y, x2, y, 250); ok('تقليب PDF', await until(ev, book, /^1\/3/)); shot('5-pdf2'); adb('shell', 'input', 'keyevent', '4'); await W(800);
   await ev("(async()=>{const m=await shadow.create('doc','كيبورد',{html:'<p><br></p>',dir:'rtl'});await shadow.nav.go('doc',m.id)})()"); await W(800); const full = await ev('innerHeight');
   adb('shell', 'input', 'tap', Math.round(sw / 2), Math.round(sh * .25)); await W(2500); adb('shell', 'input', 'text', 'hello'); await W(1200); ok('الكتابة بالكيبورد', /hello/.test(await ev("document.querySelector('.edit').innerText"))); const small = await ev('innerHeight'); shot('6-keyboard'); ok('الأدوات فوق الكيبورد', small < full - 100, [full, small]);
   await W(800); adb('shell', 'am', 'force-stop', PKG); adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`); ev = await connect(); ok('الملفات تبقى بعد إغلاق التطبيق', await ev("(async()=>{const l=await shadow.list();return l.length===3&&l.some(m=>/hello/.test(m.pv))})()"));
@@ -43,5 +46,5 @@ const run = async () => {
   adb('install', '-r', apk('release')); adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`); await W(6000); shot('8-release'); ok('النسخة النهائية تعمل فوق القديمة', top().includes(PKG));
   const log = adb('logcat', '-d'); writeFileSync(`${OUT}/logcat.txt`, log); ok('بدون انهيار', !new RegExp(`FATAL EXCEPTION[\\s\\S]{0,300}${PKG}`).test(log));
 };
-run().catch(e => { console.error(e); fail++; try { shot('error'); writeFileSync(`${OUT}/logcat.txt`, adb('logcat', '-d')); } catch { /* المحاكي متوقف */ } }).finally(() => { if (fail) { try { console.log(adb('devices')); console.log(adb('logcat', '-d').split('\n').filter(l => /FATAL|crash|chromium|AndroidRuntime|lowmemory|died|libc |DEBUG|OutOfMemory/i.test(l)).slice(-70).join('\n')); } catch (e) { console.log('adb: ' + e.message.slice(0, 300)); } }
+run().catch(e => { console.error(e); fail++; try { shot('error'); writeFileSync(`${OUT}/logcat.txt`, adb('logcat', '-d')); } catch { /* المحاكي متوقف */ } }).finally(() => { if (fail) { try { console.log(adb('devices')); console.log(adb('logcat', '-b', 'crash', '-d').slice(-6000)); console.log(adb('logcat', '-d').split('\n').filter(l => /shadowoffice|chromium/.test(l) && !/WindowManagerShell|Transition/.test(l)).slice(-40).map(l => l.slice(0, 260)).join('\n')); } catch (e) { console.log('adb: ' + e.message.slice(0, 300)); } }
   console.log(fail ? `فشل ${fail}` : 'كل الفحوص نجحت'); process.exit(fail ? 1 : 0); });

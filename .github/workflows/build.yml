@@ -36,12 +36,18 @@ jobs:
         if: always()
         run: |
           free -m; sudo dmesg | tail -5
-          for f in tests/out/device/*.png; do [ -f "$f" ] && convert "$f" -resize 300x -quality 60 /tmp/s.jpg && echo "IMG $(basename "$f" .png) $(base64 -w0 /tmp/s.jpg)"; done
+          ls tests/out/device; which convert || (sudo apt-get update -qq && sudo apt-get install -yqq imagemagick >/dev/null)
+          for f in tests/out/device/*.png; do [ -f "$f" ] && convert "$f" -resize 300x -quality 60 /tmp/s.jpg && echo "IMG $(basename "$f" .png) $(base64 -w0 /tmp/s.jpg)"; done; true
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: device-test, path: tests/out/device }
-      - name: Publish APK
+      - name: Prepare APK
+        run: cp app/build/outputs/apk/release/app-release.apk Shadow-Office.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: Shadow-Office, path: Shadow-Office.apk }
+      # النشر في صفحة Releases يبدأ بيد صاحب المستودع فقط: Actions ثم Build APK ثم Run workflow
+      - name: Publish release
+        if: github.event_name == 'workflow_dispatch'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          cp app/build/outputs/apk/release/app-release.apk Shadow-Office.apk
           gh release create "v1.0.$BUILD_NO" Shadow-Office.apk --title "Shadow Office 1.0.$BUILD_NO" --notes "نزّل ملف Shadow-Office.apk وافتحه على موبايلك. اجتاز هذا الإصدار فحص محاكي أندرويد 14."

@@ -159,7 +159,8 @@ export async function openReader(meta, nav) {
     book.classList.toggle('inv', f.dark); root.classList.toggle('dark-read', f.dark);
     // طبقات اللون فوق الفلتر وليست تحته
     stage.style.setProperty('--tint', f.tint || 'transparent'); stage.style.setProperty('--warm', `rgba(255,150,40,${S.warm / 250})`);
-    over.style.width = lens.style.width; over.classList.toggle('vigOn', f.vig);
+    over.style.width = lens.style.width; over.style.display = f.tint || f.vig || S.warm ? '' : 'none'; // دمج الألوان مكلف، نشغله عند الحاجة فقط
+    over.style.background = f.tint || 'transparent'; over.classList.toggle('vigOn', f.vig);
   }
   function filtersUi() {
     const grid = h('div', { class: 'swatches' }, FILTERS.map(f => h('button', { type: 'button', class: S.filter === f.id ? 'on' : '', 'data-f': f.id, onclick: e => { setS({ filter: f.id }); $$('.on', grid).forEach(x => x.classList.remove('on')); e.currentTarget.classList.add('on'); applyFilter(); } },
