@@ -16,7 +16,7 @@ export async function openReader(meta, nav) {
     e.shade = v => { sh.style.opacity = v; }; e.inner = inner; e.no = no; e.at = -1; return e;
   };
   let A = mk(), B = mk();
-  const flap = h('div', { class: 'flap' }), flapSh = h('div', { class: 'flap-sh' });
+  const fold = h('i', { class: 'fold' }), sh1 = h('i', { class: 'sh1' }), sh2 = h('i', { class: 'sh2' }), flap = h('div', { class: 'flap' }, fold), flapSh = h('div', { class: 'flap-sh' }, sh1, sh2);
   const book = h('div', { class: 'book' }, B, A, flapSh, flap);
   const lens = h('div', { class: 'lens' }, book), over = h('div', { class: 'over' }), stage = h('div', { class: 'stage' }, lens, over);
   const range = h('input', { type: 'range', min: 1, value: 1, 'aria-label': 'رقم الصفحة', dir: rtl ? 'rtl' : 'ltr' }), label = h('output', {}, '');
@@ -107,14 +107,11 @@ export async function openReader(meta, nav) {
     A.style.clipPath = poly(cut(1));
     const lifted = cut(-1).map(q => { const k = 2 * f(q); return [q[0] - k * nx, q[1] - k * ny]; });
     if (lifted.length < 3) { flap.style.display = flapSh.style.display = 'none'; return; }
-    const w = Math.max(...lifted.map(q => f(q))), deg = 90 + Math.atan2(ny, nx) * 180 / Math.PI, g = s > 0 ? deg : 360 - deg;
-    const L = Math.abs(W * Math.sin(g * Math.PI / 180)) + Math.abs(H * Math.cos(g * Math.PI / 180)), c0 = d - (W / 2 * nx + H / 2 * ny) + L / 2, q = v => (c0 + v).toFixed(1) + 'px', r = Math.min(w, W * .28);
-    flap.style.display = flapSh.style.display = 'block';
-    flap.style.clipPath = poly(lifted);
-    flap.style.background = `linear-gradient(${g}deg,#b9b7b0 ${q(0)},#e4e2dc ${q(r * .18)},#fbfaf7 ${q(r * .45)},#efede8 ${q(r * .8)},#f4f3ef ${q(w)})`;
-    // ظل خفيف عند خط الطي وعند حافة الورقة المرفوعة فقط
-    const dim = Math.min(1, w / 60), sw = 30 * dim, c = o => `rgba(0,0,0,${(o * dim).toFixed(2)})`;
-    flapSh.style.background = `linear-gradient(${g}deg,transparent ${q(-sw * 1.4)},${c(.34)} ${q(0)},transparent ${q(1)},transparent ${q(w - 1)},${c(.26)} ${q(w)},transparent ${q(w + sw)})`;
+    // التدرجات ثابتة تُرسم مرة واحدة، وهنا نحركها فقط. إعادة رسمها كل إطار ترهق كرت الشاشة
+    const w = Math.max(...lifted.map(q => f(q))), th = Math.atan2(ny, s * nx), dim = Math.min(1, w / 60), sw = 30 * dim + 1;
+    const strip = (e, from, len, o) => { const [x, y] = mx([nx * (d + from), ny * (d + from)]); e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) rotate(${th.toFixed(4)}rad) scaleX(${(len / 100).toFixed(4)})`; e.style.opacity = o; };
+    flap.style.display = flapSh.style.display = 'block'; flap.style.clipPath = poly(lifted);
+    strip(fold, 0, Math.min(w, W * .28), 1); strip(sh1, -sw * 1.4, sw * 1.4 + 1, dim); strip(sh2, w - 1, sw + 1, dim);
   }
   function rustle() {
     if (!S.sound) return;

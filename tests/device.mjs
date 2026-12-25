@@ -35,6 +35,7 @@ const run = async () => {
   const x1 = Math.round(sw * .15), x2 = Math.round(sw * .85), y = Math.round(sh * .5);
   await swipe(ev, x1, y, x2, y); ok('السحب باللمس يقلب الصفحة', await until(ev, book, /^1\//)); shot('3-turned');
   await swipe(ev, x2, y, x1, y); ok('السحب للخلف', await until(ev, book, /^0\//));
+  for (let i = 0; i < 24; i++) { await ev(`dispatchEvent(new KeyboardEvent('keydown',{key:'${i % 2 ? 'ArrowRight' : 'ArrowLeft'}'}));1`); await W(900); } ok('24 تقليبة كتاب متتالية', /^0\//.test(await ev(book)));
   adb('shell', 'input', 'keyevent', '4'); await W(900); ok('زر الرجوع', await ev("document.querySelector('#app').dataset.screen") === 'home');
   await ev(`(async()=>{const m=await shadow.importFile(new File([${JSON.stringify(pdf(3))}],'test.pdf'));await shadow.nav.go('read',m.id)})()`); await W(2500);
   ok('فتح PDF', await ev(book) === '0/3', await ev(book)); ok('رسم صفحة PDF', await ev("(document.querySelector('.pg[style*=\"visibility: visible\"] img')||document.querySelector('.pg img'))?.naturalWidth||0") > 300); shot('4-pdf');
