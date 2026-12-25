@@ -1,0 +1,45 @@
+// فحص على محاكي أندرويد حقيقي عبر adb
+import { execFileSync as x } from 'node:child_process'; import { writeFileSync, mkdirSync, readdirSync } from 'node:fs';
+const OUT = 'tests/out/device'; mkdirSync(OUT, { recursive: true });
+const adb = (...a) => x('adb', a, { maxBuffer: 5e7 }).toString(), W = ms => new Promise(r => setTimeout(r, ms)), PKG = 'com.shadowoffice.app';
+const shot = n => writeFileSync(`${OUT}/${n}.png`, x('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 5e7 }));
+let fail = 0; const ok = (n, c, i = '') => { if (!c) fail++; console.log(c ? '✓' : '✗', n, c ? '' : i); };
+const apk = t => { const d = `app/build/outputs/apk/${t}/`; return d + readdirSync(d).find(f => f.endsWith('.apk')); };
+const top = () => adb('shell', 'dumpsys', 'activity', 'activities').split('\n').filter(l => /ResumedActivity/.test(l)).join('\n');
+async function connect() {
+  let pid; for (let i = 0; i < 30 && !pid; i++) { try { pid = adb('shell', 'pidof', PKG).trim(); } catch { await W(1000); } }
+  for (let i = 0; i < 40; i++) {
+    try {
+      adb('forward', 'tcp:9333', `localabstract:webview_devtools_remote_${pid}`);
+      const t = (await (await fetch('http://127.0.0.1:9333/json')).json()).find(p => p.url.includes('shadowoffice')), ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
+      let id = 0; const wait = {}; ws.onmessage = e => { const m = JSON.parse(e.data); wait[m.id]?.(m); };
+      const ev = js => new Promise((res, rej) => { const k = ++id; wait[k] = m => { const r = m.result; r?.exceptionDetails ? rej(new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)) : res(r?.result?.value); }; ws.send(JSON.stringify({ id: k, method: 'Runtime.evaluate', params: { expression: js, awaitPromise: true, returnByValue: true, userGesture: true } })); });
+      for (let k = 0; k < 40; k++) { if (await ev('!!window.appReady')) return ev; await W(500); }
+    } catch { /* لم يجهز بعد */ } await W(1500);
+  } throw new Error('الواجهة لم تعمل');
+}
+const pdf = n => { const o = ['<</Type/Catalog/Pages 2 0 R>>', `<</Type/Pages/Count ${n}/Kids[${[...Array(n)].map((_, i) => `${4 + i * 2} 0 R`).join(' ')}]>>`, '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>']; for (let i = 0; i < n; i++) { const s = `BT /F1 60 Tf 90 600 Td (PDF page ${i + 1}) Tj ET`; o.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5 + i * 2} 0 R>>`, `<</Length ${s.length}>>stream\n${s}\nendstream`); } let b = '%PDF-1.4\n'; const at = []; o.forEach((s, i) => { at.push(b.length); b += `${i + 1} 0 obj${s}endobj\n`; }); const xr = b.length; b += `xref\n0 ${o.length + 1}\n0000000000 65535 f \n${at.map(a => String(a).padStart(10, '0') + ' 00000 n \n').join('')}trailer<</Size ${o.length + 1}/Root 1 0 R>>\nstartxref\n${xr}\n%%EOF`; return b; };
+const run = async () => {
+  adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1'); adb('install', '-r', apk('debug')); adb('logcat', '-c'); adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`);
+  let ev = await connect(); await W(1500); shot('1-home'); console.log('WebView', await ev('navigator.userAgent.match(/Chrome\\/\\d+/)[0]'));
+  const dpr = await ev('devicePixelRatio'), [sw, sh] = /(\d+)x(\d+)/.exec(adb('shell', 'wm', 'size')).slice(1).map(Number);
+  ok('الأشرطة لا تغطي الواجهة', await ev('innerHeight*devicePixelRatio') < sh - 20, [await ev('innerHeight'), dpr, sh]);
+  const book = "(()=>{const b=document.querySelector('.book');return b?b.dataset.page+'/'+b.dataset.count:'none'})()";
+  await ev("(async()=>{const g=(await shadow.list())[0];await shadow.nav.go('read',g.id)})()"); await W(1500); ok('القارئ', /^0\/[2-9]/.test(await ev(book)), await ev(book)); shot('2-reader');
+  const x1 = Math.round(sw * .15), x2 = Math.round(sw * .85), y = Math.round(sh * .5);
+  adb('shell', 'input', 'swipe', x1, y, x2, y, 250); await W(1800); ok('السحب باللمس يقلب الصفحة', /^1\//.test(await ev(book)), await ev(book)); shot('3-turned');
+  adb('shell', 'input', 'swipe', x2, y, x1, y, 250); await W(1800); ok('السحب للخلف', /^0\//.test(await ev(book)), await ev(book));
+  adb('shell', 'input', 'keyevent', '4'); await W(900); ok('زر الرجوع', await ev("document.querySelector('#app').dataset.screen") === 'home');
+  await ev(`(async()=>{const m=await shadow.importFile(new File([${JSON.stringify(pdf(3))}],'test.pdf'));await shadow.nav.go('read',m.id)})()`); await W(2500);
+  ok('فتح PDF', await ev(book) === '0/3', await ev(book)); ok('رسم صفحة PDF', await ev("(document.querySelector('.pg[style*=\"visibility: visible\"] img')||document.querySelector('.pg img'))?.naturalWidth||0") > 300); shot('4-pdf');
+  adb('shell', 'input', 'swipe', x1, y, x2, y, 250); await W(1800); ok('تقليب PDF', await ev(book) === '1/3', await ev(book)); shot('5-pdf2'); adb('shell', 'input', 'keyevent', '4'); await W(800);
+  await ev("(async()=>{const m=await shadow.create('doc','كيبورد',{html:'<p><br></p>',dir:'rtl'});await shadow.nav.go('doc',m.id)})()"); await W(800); const full = await ev('innerHeight');
+  adb('shell', 'input', 'tap', Math.round(sw / 2), Math.round(sh * .25)); await W(2500); adb('shell', 'input', 'text', 'hello'); await W(1200); ok('الكتابة بالكيبورد', /hello/.test(await ev("document.querySelector('.edit').innerText"))); const small = await ev('innerHeight'); shot('6-keyboard'); ok('الأدوات فوق الكيبورد', small < full - 100, [full, small]);
+  await W(800); adb('shell', 'am', 'force-stop', PKG); adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`); ev = await connect(); ok('الملفات تبقى بعد إغلاق التطبيق', await ev("(async()=>{const l=await shadow.list();return l.length===3&&l.some(m=>/hello/.test(m.pv))})()"));
+  const ext = async (n, js, re) => { await ev(js); await W(4000); const t = top(); ok(n, re.test(t), t); shot(n.replace(/ /g, '-')); adb('shell', 'input', 'keyevent', '4'); await W(1500); if (!top().includes(PKG)) { adb('shell', 'input', 'keyevent', '4'); await W(1500); } };
+  await ext('نافذة الحفظ', "Native.saveFile('a.txt','text/plain','aGk=')", /documentsui/i); await ext('نافذة المشاركة', "Native.shareFile('a.txt','text/plain','aGk=')", /chooser|resolver/i); await ext('نافذة PDF', "Native.printHtml('t','<p dir=rtl>مرحبا</p>')", /print/i);
+  adb('shell', 'cmd', 'uimode', 'night', 'yes'); await W(1500); ok('الثيم يتبع الجهاز', await ev("document.documentElement.dataset.theme") === 'dark'); shot('7-dark');
+  adb('install', '-r', apk('release')); adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`); await W(6000); shot('8-release'); ok('النسخة النهائية تعمل فوق القديمة', top().includes(PKG));
+  const log = adb('logcat', '-d'); writeFileSync(`${OUT}/logcat.txt`, log); ok('بدون انهيار', !new RegExp(`FATAL EXCEPTION[\\s\\S]{0,300}${PKG}`).test(log));
+};
+run().catch(e => { console.error(e); fail++; try { shot('error'); writeFileSync(`${OUT}/logcat.txt`, adb('logcat', '-d')); } catch { /* المحاكي متوقف */ } }).finally(() => { console.log(fail ? `فشل ${fail}` : 'كل الفحوص نجحت'); process.exit(fail ? 1 : 0); });

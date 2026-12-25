@@ -1,0 +1,22 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.shadowoffice.app'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.shadowoffice.app'
+        minSdk 24
+        targetSdk 35
+        versionCode((System.getenv('BUILD_NO') ?: '1').toInteger())
+        versionName '1.0'
+    }
+    signingConfigs {
+        // مفتاح تجريبي ثابت حتى يقبل الجهاز تحديث النسخة فوق القديمة. للنشر في المتجر أنشئ مفتاحاً خاصاً ولا ترفعه
+        testing { storeFile file('testing.keystore'); storePassword 'android'; keyAlias 'testing'; keyPassword 'android' }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.testing }
+        release { signingConfig signingConfigs.testing; minifyEnabled false }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}

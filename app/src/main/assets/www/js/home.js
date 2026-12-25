@@ -1,0 +1,81 @@
+// الشاشة الرئيسية: الملفات، القوالب، الإعدادات
+import { h, ib, icon, menu, sheet, toast, ask, confirmBox, uid, exportFile, esc, clean, b64, Native, $$ } from './util.js';
+import { list, getBody, put, del, settings as S, setS } from './db.js';
+import { TEMPLATES } from './templates.js';
+import { fromDocx } from './docx.js';
+import { fromXlsx, fromCsv } from './xlsx.js';
+import { exportDoc } from './writer.js';
+import { exportSheet } from './sheets.js';
+import { applyTheme } from './app.js';
+
+const KIND = { doc: 'مستند', sheet: 'جدول', pdf: 'PDF' };
+export async function create(type, name, body) { const m = { id: uid(), type, name, t: Date.now(), pv: '' }; await put(m, body); return m; }
+export async function importFile(file) {
+  const n = file.name || 'ملف', ext = (/\.([a-z0-9]+)$/i.exec(n)?.[1] || '').toLowerCase(), base = n.replace(/\.[^.]+$/, ''), head = new Uint8Array(await file.slice(0, 5).arrayBuffer());
+  if (file.size > 80e6) throw new Error('الملف أكبر من 80 ميغابايت');
+  if (String.fromCharCode(...head) === '%PDF-') return create('pdf', base, new Blob([await file.arrayBuffer()], { type: 'application/pdf' }));
+  if (ext === 'docx') { const m = await create('doc', base, await fromDocx(await file.arrayBuffer())); return m; }
+  if (ext === 'xlsx' || ext === 'xlsm') { const a = await fromXlsx(await file.arrayBuffer()); if (!a.length) throw new Error('الملف فارغ'); let f; for (const s of a) { const m = await create('sheet', a.length > 1 ? `${base} - ${s.name}` : base, s.data); f ||= m; } if (a.length > 1) toast(`فُتحت ${a.length} أوراق كملفات منفصلة`); return f; }
+  if (ext === 'csv' || ext === 'tsv') return create('sheet', base, fromCsv(await file.text()));
+  if (/^(txt|md|text|log)$/.test(ext) || file.type.startsWith('text/plain')) { const t = await file.text(); return create('doc', base, { html: t.split(/\r?\n/).map(l => `<p>${esc(l) || '<br>'}</p>`).join(''), dir: /[\u0600-\u06ff]/.test(t) || !/[a-z]/i.test(t) ? 'rtl' : 'ltr' }); }
+  if (ext === 'doc' || ext === 'xls') throw new Error('صيغة قديمة. احفظ الملف بصيغة docx أو xlsx أولاً');
+  throw new Error('هذا النوع غير مدعوم');
+}
+export async function openHome(nav, tab = 'files') {
+  let files = await list(), q = '', kind = 'all';
+  const main = h('div', { class: 'scroll home' });
+  const themeBtn = ib('auto', 'تغيير الثيم', () => { setS({ theme: document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark' }); applyTheme(); setIcon(); if (tab === 'settings') draw(); });
+  const setIcon = () => { themeBtn.innerHTML = icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon'); }; setIcon();
+  const navb = h('nav', { class: 'nav' });
+  const root = h('main', { class: 'homeroot' }, h('header', { class: 'brand' }, h('img', { src: 'img/icon.png', alt: '' }), h('h1', {}, 'Shadow ', h('mark', {}, 'Office')), themeBtn), main, navb);
+  const open = m => nav.go(m.type === 'sheet' ? 'sheet' : m.type === 'pdf' ? 'read' : 'doc', m.id);
+  const refresh = async () => { files = await list(); draw(); };
+  function drawNav() { const b = (id, ic, t) => h('button', { type: 'button', class: tab === id ? 'on' : '', 'aria-current': tab === id ? 'page' : null, onclick: () => { tab = id; draw(); main.scrollTop = 0; } }, h('i', { html: icon(ic) }), t); navb.replaceChildren(b('files', 'files', 'الملفات'), b('templates', 'grid', 'القوالب'), h('button', { type: 'button', class: 'add', 'aria-label': 'ملف جديد', html: icon('plus'), onclick: add }), b('trash', 'trash', 'المحذوفات'), b('settings', 'gear', 'الإعدادات')); }
+  function draw() { drawNav(); main.replaceChildren(...({ files: drawFiles, templates: drawT, trash: drawTrash, settings: drawS }[tab]())); }
+  const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'الآن' : m < 60 ? `قبل ${m} دقيقة` : m < 1440 ? `قبل ${Math.round(m / 60)} ساعة` : new Date(t).toLocaleDateString('ar-IQ-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' }); };
+  const row = (m, act) => h('li', { class: 'file ' + m.type }, h('button', { type: 'button', class: 'main', onclick: () => tab === 'trash' ? act() : open(m) }, h('i', { class: 'thumb', html: icon(m.type) }), h('span', {}, h('b', {}, m.name), h('small', {}, `${KIND[m.type]}، ${ago(m.t)}${m.pages > 1 && m.page ? `، وصلت ${m.page + 1} من ${m.pages}` : ''}`))), m.star && h('i', { class: 'starred', html: icon('star') }), ib('more', 'خيارات ' + m.name, act));
+  function drawFiles() {
+    const box = h('div', {});
+    const inp = h('input', { type: 'search', placeholder: 'ابحث في ملفاتك', 'aria-label': 'ابحث في ملفاتك', value: q, oninput: e => { q = e.target.value; fill(); } });
+    const chips = h('div', { class: 'chips' }, [['all', 'الكل'], ['doc', 'مستندات'], ['sheet', 'جداول'], ['pdf', 'PDF'], ['star', 'المفضلة']].map(([k, t]) => h('button', { type: 'button', class: 'chip' + (kind === k ? ' on' : ''), onclick: () => { kind = k; draw(); } }, t)));
+    const fill = () => {
+      const L = files.filter(f => !f.del && (kind === 'all' || (kind === 'star' ? f.star : f.type === kind)) && (f.name + ' ' + (f.pv || '')).toLowerCase().includes(q.trim().toLowerCase())).sort(S.sort === 'name' ? (a, b) => a.name.localeCompare(b.name, 'ar') : (a, b) => b.t - a.t);
+      box.replaceChildren(L.length ? h('ul', { class: 'files' }, L.map(m => row(m, () => opts(m)))) : h('div', { class: 'empty' }, h('img', { src: 'img/icon.png', alt: '' }), h('p', {}, q ? 'لا يوجد ملف بهذا الاسم أو المحتوى.' : 'لا توجد ملفات هنا.'), !q && h('button', { class: 'btn primary', type: 'button', onclick: add }, 'أنشئ ملفاً')));
+    }; fill();
+    return [h('div', { class: 'quick' }, ...[['doc', 'مستند', () => fresh('doc')], ['sheet', 'جدول', () => fresh('sheet')], ['open', 'فتح ملف', pickFile]].map(([i, t, f]) => h('button', { type: 'button', class: i, onclick: f }, h('i', { html: icon(i) }), t))),
+      h('label', { class: 'search' }, h('i', { html: icon('search') }), inp, ib('sort', 'ترتيب الملفات', () => menu('ترتيب الملفات', [['sort', 'الأحدث أولاً' + (S.sort !== 'name' ? ' ✓' : ''), () => { setS({ sort: 'recent' }); draw(); }], ['sort', 'حسب الاسم' + (S.sort === 'name' ? ' ✓' : ''), () => { setS({ sort: 'name' }); draw(); }]]))), chips, box];
+  }
+  const fresh = async type => { const n = files.filter(f => f.type === type).length + 1; open(await create(type, (type === 'doc' ? 'مستند ' : 'جدول ') + n, type === 'doc' ? { html: '<p><br></p>', dir: 'rtl' } : { cells: {}, w: {} })); };
+  function pickFile() { const f = h('input', { type: 'file', multiple: true, accept: '.docx,.xlsx,.xlsm,.pdf,.txt,.md,.csv,.tsv,application/pdf,text/plain,text/csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', onchange: async () => { let last, n = 0; for (const x of f.files) try { last = await importFile(x); n++; } catch (e) { toast(`${x.name}: ${e.message}`); } if (n === 1) open(last); else if (n) refresh(); } }); f.click(); }
+  function add() { menu('جديد', [['doc', 'مستند فارغ', () => fresh('doc')], ['sheet', 'جدول فارغ', () => fresh('sheet')], ['grid', 'من قالب جاهز', () => { tab = 'templates'; draw(); }], ['open', 'فتح ملف من الجهاز', pickFile]]); }
+  function opts(m) {
+    const ex = (k, s) => async () => { try { if (m.type === 'pdf') { const u = new Uint8Array(await (await getBody(m.id)).arrayBuffer()); exportFile(m.name + '.pdf', 'application/pdf', u, s); } else await (m.type === 'doc' ? exportDoc : exportSheet)(m, k, s); } catch (e) { toast('تعذّر التصدير: ' + e.message); } };
+    menu(m.name, [m.type === 'doc' && ['book', 'وضع القراءة', () => nav.go('read', m.id)], ['star', m.star ? 'إزالة من المفضلة' : 'إضافة للمفضلة', async () => { m.star = !m.star; await put(m); refresh(); }], ['edit', 'إعادة التسمية', async () => { const n = await ask('اسم الملف', m.name); if (n) { m.name = n; await put(m); refresh(); } }],
+      ['copy', 'إنشاء نسخة', async () => { await put({ ...m, id: uid(), name: m.name + ' (نسخة)', t: Date.now(), star: false }, await getBody(m.id)); refresh(); }], ['save', 'حفظ في الجهاز', ex(m.type === 'doc' ? 'docx' : 'xlsx')], m.type !== 'pdf' && ['pdf', 'طباعة أو حفظ PDF', ex('pdf')], ['share', 'مشاركة', ex(m.type === 'doc' ? 'docx' : 'xlsx', true)],
+      ['trash', 'نقل للمحذوفات', async () => { m.del = Date.now(); await put(m); await refresh(); toast('انتقل إلى المحذوفات', 'تراجع', async () => { delete m.del; await put(m); refresh(); }); }, 'danger']]);
+  }
+  function drawT() { return [h('h2', { class: 'sec' }, 'القوالب الجاهزة'), h('div', { class: 'tpls' }, TEMPLATES.map(t => h('button', { type: 'button', class: 'tpl ' + t.type, onclick: async () => open(await create(t.type, t.name, t.type === 'doc' ? { html: t.html(), dir: 'rtl' } : t.data())) }, h('div', { class: 'mini ' + t.type, 'aria-hidden': 'true', ...(t.type === 'doc' ? { html: t.html().replaceAll('................................', '........') } : {}) }, t.type === 'sheet' && miniSheet(t.data())), h('b', {}, t.name), h('small', {}, KIND[t.type]))))]; }
+  const miniSheet = d => h('table', {}, [1, 2, 3, 4, 5, 6, 7].map(r => h('tr', {}, ['A', 'B', 'C'].map(c => { const x = d.cells[c + r]; return h('td', { style: { background: x?.bg || '', fontWeight: x?.b ? 700 : 400, color: x?.bg ? '#1c1d1a' : '' } }, x && x.v[0] !== '=' ? x.v : ''); }))));
+  function drawTrash() {
+    const L = files.filter(f => f.del).sort((a, b) => b.del - a.del), act = m => menu(m.name, [['restore', 'استرجاع', async () => { delete m.del; await put(m); refresh(); }], ['trash', 'حذف نهائي', async () => { if (await confirmBox('حذف نهائي', `سيُحذف «${m.name}» ولا يمكن استرجاعه.`, 'حذف')) { await del(m.id); Native?.pdfForget(m.id); refresh(); } }, 'danger']]);
+    return [h('h2', { class: 'sec' }, 'المحذوفات'), L.length ? h('ul', { class: 'files' }, L.map(m => row(m, () => act(m)))) : h('div', { class: 'empty' }, h('p', {}, 'لا يوجد شيء هنا. الملفات المحذوفة تبقى في هذه الصفحة حتى تحذفها نهائياً.')), L.length > 1 && h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (await confirmBox('إفراغ المحذوفات', `سيُحذف ${L.length} ملفات نهائياً.`, 'إفراغ')) { for (const m of L) { await del(m.id); Native?.pdfForget(m.id); } refresh(); } } }, 'إفراغ المحذوفات')].filter(Boolean);
+  }
+  function drawS() {
+    return [h('h2', { class: 'sec' }, 'المظهر'), h('div', { class: 'seg', role: 'group', 'aria-label': 'الثيم' }, [['light', 'sun', 'فاتح'], ['dark', 'moon', 'داكن'], ['auto', 'auto', 'حسب الجهاز']].map(([k, i, t]) => h('button', { type: 'button', class: S.theme === k ? 'on' : '', onclick: () => { setS({ theme: k }); applyTheme(); setIcon(); draw(); } }, h('i', { html: icon(i) }), t))),
+      h('h2', { class: 'sec' }, 'النسخ الاحتياطي'), h('p', { class: 'hint' }, 'ملفاتك محفوظة على هذا الجهاز فقط. حذف التطبيق يحذفها، فاحفظ نسخة في مكان آمن.'), h('div', { class: 'menu card' }, h('button', { type: 'button', onclick: backup }, h('i', { html: icon('save') }), 'حفظ نسخة احتياطية'), h('button', { type: 'button', onclick: restore }, h('i', { html: icon('restore') }), 'استرجاع من نسخة')),
+      h('h2', { class: 'sec' }, 'عن التطبيق'), h('p', { class: 'hint' }, 'Shadow Office 1.0. بدون إعلانات، وبدون حساب، وبدون إذن إنترنت.')];
+  }
+  async function backup() { toast('يجهّز النسخة…'); const o = []; for (const m of files) { let b = await getBody(m.id); if (b instanceof Blob) b = { pdf: b64(new Uint8Array(await b.arrayBuffer())) }; o.push({ m, b }); } const d = new Date(); exportFile(`Shadow-Office-${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}.json`, 'application/json', JSON.stringify({ app: 'shadow-office', v: 1, files: o })); }
+  function restore() { const f = h('input', { type: 'file', accept: '.json,application/json,application/octet-stream', onchange: async () => { try { const n = await restoreText(await f.files[0].text()); await refresh(); toast(`رجع ${n} ملف`); } catch { toast('هذا الملف ليس نسخة احتياطية صالحة'); } } }); f.click(); }
+  draw(); return { root, mounted() {}, leave() {}, refresh };
+}
+export async function restoreText(t) {
+  const o = JSON.parse(t); if (o.app !== 'shadow-office' || !Array.isArray(o.files)) throw 0; const have = new Set((await list()).map(x => x.id)); let n = 0;
+  for (const { m, b } of o.files) {
+    if (!m || !b || !['doc', 'sheet', 'pdf'].includes(m.type)) continue; const okId = /^[a-z0-9]{6,24}$/.test(m.id) && !have.has(m.id);
+    const meta = { id: okId ? m.id : uid(), type: m.type, name: String(m.name) + (okId ? '' : ' (مسترجع)'), t: +m.t || Date.now(), pv: String(m.pv || ''), star: !!m.star, marks: Array.isArray(m.marks) ? m.marks.map(Number) : [], page: +m.page || 0 }; if (m.del) meta.del = +m.del;
+    let body; if (m.type === 'pdf') body = new Blob([Uint8Array.from(atob(b.pdf), c => c.charCodeAt(0))], { type: 'application/pdf' }); else if (m.type === 'doc') body = { html: clean(String(b.html)), dir: b.dir === 'ltr' ? 'ltr' : 'rtl' };
+    else { body = { cells: {}, w: {} }; for (const [k, c] of Object.entries(b.cells || {})) if (/^[A-Z]{1,3}\d{1,5}$/.test(k)) { const x = { v: String(c.v ?? '') }; if (c.b) x.b = 1; if (/^#[0-9a-f]{6}$/i.test(c.bg)) x.bg = c.bg; if (/^(left|right|center)$/.test(c.al)) x.al = c.al; if ([',', '.00', '%'].includes(c.f)) x.f = c.f; body.cells[k] = x; } for (const [k, v] of Object.entries(b.w || {})) body.w[+k] = +v; }
+    await put(meta, body); n++;
+  } return n;
+}

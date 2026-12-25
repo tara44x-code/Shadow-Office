@@ -1,0 +1,39 @@
+// تشغيل التطبيق والتنقل بين الشاشات
+import { $, Native, layers, toast } from './util.js';
+import { settings as S, getMeta, list } from './db.js';
+import { openHome, create, importFile, restoreText } from './home.js';
+import { openWriter } from './writer.js';
+import { openSheet } from './sheets.js';
+import { openReader } from './reader.js';
+import { GUIDE } from './templates.js';
+
+const mq = matchMedia('(prefers-color-scheme: dark)');
+export function applyTheme() {
+  const dark = S.theme === 'dark' || (S.theme === 'auto' && (Native ? Native.isDark() : mq.matches));
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light'; Native?.setBars(dark);
+}
+mq.addEventListener('change', applyTheme); window.appTheme = applyTheme;
+
+const app = $('#app'); let view = null, stack = [], moving = Promise.resolve();
+const OPEN = { doc: openWriter, sheet: openSheet, read: openReader };
+const show = v => moving = moving.then(async () => {
+  while (layers.length) layers[layers.length - 1]();
+  await view?.leave(); view = null;
+  try {
+    let next; if (!v) next = await openHome(nav); else { const m = await getMeta(v.id); if (!m) throw new Error('الملف غير موجود'); next = await OPEN[v.s](m, nav); }
+    view = next; app.replaceChildren(view.root); app.dataset.screen = v ? v.s : 'home'; await view.mounted();
+  } catch (e) { console.error(e); toast('حدث خطأ: ' + e.message); stack = []; view = await openHome(nav); app.replaceChildren(view.root); app.dataset.screen = 'home'; }
+});
+export const nav = { go(s, id) { stack.push({ s, id }); return show({ s, id }); }, back() { stack.pop(); return show(stack[stack.length - 1]); } };
+// زر الرجوع في الأندرويد
+window.appBack = () => { if (layers.length) { layers[layers.length - 1](); return true; } if (stack.length) { nav.back(); return true; } return false; };
+// ملف مفتوح من تطبيق آخر
+window.appIncoming = async () => { const n = Native?.incomingName(); if (!n) return; try { const r = await fetch('incoming?' + Date.now()), b = await r.blob(); const m = await importFile(new File([b], n)); stack = []; await nav.go(m.type === 'sheet' ? 'sheet' : m.type === 'pdf' ? 'read' : 'doc', m.id); } catch (e) { toast(e.message); } };
+window.shadow = { create, nav, list, importFile, restoreText, settings: S };
+
+(async () => {
+  applyTheme(); navigator.storage?.persist?.().catch(() => {});
+  let first = false; try { first = !localStorage.getItem('seen'); localStorage.setItem('seen', '1'); } catch { /* التخزين غير متاح */ }
+  try { if (first && !(await list()).length) await create('doc', 'دليل Shadow Office', { html: GUIDE, dir: 'rtl' }); } catch (e) { toast('التخزين غير متاح على هذا الجهاز'); }
+  await show(); window.appReady = true; window.appIncoming();
+})();

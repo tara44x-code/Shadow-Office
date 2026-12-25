@@ -1,0 +1,199 @@
+// القارئ: صفحات، تقليب مثل الكتاب، فلاتر، فهرس، تكبير
+import { h, ib, icon, sheet, toast, Native, b64, $$, layers } from './util.js';
+import { settings as S, setS, getBody, put } from './db.js';
+import { FILTERS, EFFECTS, filterOf, effectOf } from './filters.js';
+
+export async function openReader(meta, nav) {
+  const body = await getBody(meta.id), isPdf = meta.type === 'pdf';
+  let rtl = isPdf ? (meta.flip || 'rtl') === 'rtl' : body.dir !== 'ltr';
+  let W, H, page = meta.page || 0, count = 1, busy = false, chrome = true, scale = 1, px = 0, py = 0, dead = false, heads = [], autoT = 0, audio;
+
+  const mk = () => {
+    const inner = h('div', { class: 'pg-in' + (isPdf ? ' pdf' : ' paper'), dir: isPdf ? 'ltr' : body.dir });
+    if (!isPdf) inner.innerHTML = body.html;
+    const clip = h('div', { class: 'pg-clip' + (isPdf ? ' full' : '') }, inner), sh = h('div', { class: 'pg-shade' }), no = h('div', { class: 'pg-no' });
+    const e = h('div', { class: 'pg' }, clip, no, sh);
+    e.shade = v => { sh.style.opacity = v; }; e.inner = inner; e.no = no; e.at = -1; return e;
+  };
+  let A = mk(), B = mk();
+  const flap = h('div', { class: 'flap' }), flapSh = h('div', { class: 'flap-sh' });
+  const book = h('div', { class: 'book' }, B, A, flapSh, flap);
+  const lens = h('div', { class: 'lens' }, book), over = h('div', { class: 'over' }), stage = h('div', { class: 'stage' }, lens, over);
+  const range = h('input', { type: 'range', min: 1, value: 1, 'aria-label': 'رقم الصفحة', dir: rtl ? 'rtl' : 'ltr' }), label = h('output', {}, '');
+  const bmBtn = ib('mark2', 'علامة على الصفحة', () => mark());
+  const top = h('header', { class: 'bar rd-top' }, ib('back', 'رجوع', () => nav.back()), h('h1', {}, meta.name), bmBtn, ib('list', 'الفهرس والعلامات', () => toc()));
+  const bottom = h('footer', { class: 'rd-bot' }, h('div', { class: 'rd-seek' }, range, label),
+    h('div', { class: 'rd-tools' }, tool('filter', 'الفلاتر', filtersUi), tool('page', 'التقليب', effectsUi), isPdf ? tool('dir', 'الاتجاه', flipDir) : tool('text', 'الخط', fontUi), tool('auto', 'تلقائي', autoTurn)));
+  const root = h('main', { class: 'reader' }, stage, top, bottom);
+  function tool(i, t, fn) { return h('button', { type: 'button', onclick: fn, html: icon(i) + `<span>${t}</span>` }); }
+
+  async function init() {
+    if (isPdf) {
+      if (!Native) { stage.replaceChildren(h('div', { class: 'empty' }, h('p', {}, 'عرض ملفات PDF يعمل داخل تطبيق الأندرويد فقط.'))); bottom.remove(); return; }
+      const id = meta.id; let n = Native.pdfOpen(id);
+      if (n < 1) {
+        const u = new Uint8Array(await body.arrayBuffer()); Native.pdfBegin(id);
+        for (let i = 0; i < u.length; i += 786432) { Native.pdfChunk(id, b64(u.subarray(i, i + 786432))); await 0; }
+        n = Native.pdfOpen(id);
+      }
+      if (n < 1) { stage.replaceChildren(h('div', { class: 'empty' }, h('p', {}, 'تعذّر فتح الملف. قد يكون تالفاً أو محمياً بكلمة سر.'))); bottom.remove(); return; }
+      count = n;
+    }
+    layout();
+  }
+  function layout(keep) {
+    const frac = keep && count > 1 ? page / count : null;
+    const r = stage.getBoundingClientRect(); if (!r.width) return;
+    W = Math.min(r.width, 760); H = r.height; Object.assign(lens.style, { width: W + 'px', height: H + 'px' });
+    if (!isPdf) {
+      const mx = Math.max(22, W * .07), mt = 64, cw = Math.floor(W - 2 * mx), ch = Math.floor(H - mt - 56), gap = 40;
+      for (const e of [A, B]) { Object.assign(e.inner.style, { height: ch + 'px', width: cw + 'px', columnWidth: cw + 'px', columnGap: gap + 'px', fontSize: S.size + 'px', lineHeight: S.lh }); Object.assign(e.inner.parentNode.style, { left: mx + 'px', top: mt + 'px', width: cw + 'px', height: ch + 'px' }); e.inner.style.setProperty('--ch', ch + 'px'); e.step = cw + gap; e.inner.style.transform = 'none'; }
+      count = Math.max(1, Math.round((A.inner.scrollWidth + gap) / (cw + gap)));
+      const o = A.inner.getBoundingClientRect(), k = o.width / cw || 1;
+      heads = $$('h1,h2,h3', A.inner).filter(e => e.textContent.trim()).map(e => { const b = e.getBoundingClientRect(); return { t: e.textContent.trim(), l: +e.tagName[1], p: Math.max(0, Math.round((rtl ? o.right - b.right : b.left - o.left) / k / (cw + gap))) }; });
+      if (frac != null) page = Math.round(frac * count);
+    }
+    page = Math.min(Math.max(0, page), count - 1); A.at = B.at = -1; rest();
+  }
+  function fill(e, i) {
+    if (e.at === i) return; e.at = i; e.no.textContent = i >= 0 && i < count ? i + 1 : '';
+    if (isPdf) { e.inner.replaceChildren(); if (i >= 0 && i < count) e.inner.append(pdfImg(i)); }
+    else e.inner.style.transform = `translate3d(${(rtl ? 1 : -1) * i * e.step}px,0,0)`;
+  }
+  const cache = new Map();
+  function pdfImg(i) {
+    const w = Math.round(Math.min(2000, W * Math.min(3, devicePixelRatio * 1.4))), k = i + ':' + w; let im = cache.get(k);
+    if (!im) { im = h('img', { src: `pdf/${meta.id}/${i}?w=${w}`, alt: `صفحة ${i + 1}`, draggable: 'false' }); cache.set(k, im); if (cache.size > 8) cache.delete(cache.keys().next().value); }
+    return im;
+  }
+  const reset = e => { for (const p of ['transform', 'opacity', 'clipPath', 'transformOrigin', 'webkitMaskImage', 'maskImage']) e.style[p] = ''; e.shade(0); };
+  function rest() {
+    reset(A); reset(B); flap.style.display = flapSh.style.display = 'none'; A.style.zIndex = 2; B.style.zIndex = 1; B.style.visibility = 'hidden';
+    fill(A, page); if (isPdf) for (const d of [1, -1]) if (page + d >= 0 && page + d < count) pdfImg(page + d);
+    range.max = count; range.value = page + 1; label.textContent = `${page + 1} / ${count}`;
+    bmBtn.classList.toggle('on', (meta.marks || []).includes(page)); book.dataset.page = page; book.dataset.count = count;
+    if (meta.page !== page || meta.pages !== count) { meta.page = page; meta.pages = count; put(meta); }
+  }
+  // تهيئة الانتقال: a الصفحة التي تتحرك، b التي تحتها
+  let T = null;
+  function begin(d) {
+    if (page + d < 0 || page + d >= count) return false;
+    if (d > 0) fill(B, page + 1); else { const t = A; A = B; B = t; fill(A, page - 1); }
+    A.style.zIndex = 2; B.style.zIndex = 1; A.style.visibility = B.style.visibility = 'visible';
+    T = { d, fx: effectOf(S.effect), s: rtl ? 1 : -1 }; paint(d > 0 ? 0 : 1); return true;
+  }
+  function paint(p) { T.p = p; reset(A); reset(B); A.style.visibility = B.style.visibility = 'visible'; T.fx.fn ? T.fx.fn(A, B, p, T.s, W, H) : curl(p, T.s); }
+  function finish(ok) {
+    const d = T.d, to = ok === (d > 0) ? 1 : 0, from = T.p, ms = S.effect === 'none' ? 1 : (S.effect === 'curl' ? 620 : 420) * Math.max(.35, Math.abs(to - from)), t0 = performance.now(); busy = true;
+    if (ok) { rustle(); if (!layers.length) show(false); }
+    const step = t => {
+      if (dead) return; const k = Math.min(1, Math.max(0, (t - t0) / ms)), e = 1 - (1 - k) ** 2.4; paint(from + (to - from) * e);
+      if (k < 1) return requestAnimationFrame(step);
+      if (ok) page += d; if (A.at !== page) { const x = A; A = B; B = x; } A.style.visibility = 'visible'; T = null; busy = false; rest();
+    };
+    requestAnimationFrame(step);
+  }
+  function go(d) { if (busy || T) return; if (scale > 1) unzoom(); if (begin(d)) finish(true); else toast(d > 0 ? 'هذه آخر صفحة' : 'هذه أول صفحة'); }
+  function jump(i) { i = Math.min(Math.max(0, i), count - 1); if (busy || i === page) return; page = i; rest(); }
+
+  // طي الورقة: خط طي مائل، والجزء المرفوع ينعكس حوله ويظهر ظهر الورقة
+  function curl(p, s) {
+    if (p <= 0) return; if (p >= 1) { A.style.visibility = 'hidden'; flap.style.display = flapSh.style.display = 'none'; return; }
+    const ang = (1 - p) * .32 * Math.min(1, p * 6), nx = Math.cos(ang), ny = -Math.sin(ang);         // العمود على خط الطي
+    const ext = W + H * Math.sin(.32), d = -H * Math.sin(ang) + p * (ext + 2);                    // موقع الخط
+    const f = ([x, y]) => x * nx + y * ny - d, box = [[0, 0], [W, 0], [W, H], [0, H]];
+    const cut = keep => { const o = []; for (let i = 0; i < 4; i++) { const a = box[i], b = box[(i + 1) % 4], fa = f(a) * keep, fb = f(b) * keep; if (fa >= 0) o.push(a); if (fa * fb < 0) { const t = fa / (fa - fb); o.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); } } return o; };
+    const mx = ([x, y]) => s > 0 ? [x, y] : [W - x, y], poly = a => a.length > 2 ? `polygon(${a.map(mx).map(q => q[0].toFixed(1) + 'px ' + q[1].toFixed(1) + 'px').join(',')})` : 'polygon(0 0,0 0,0 0)';
+    A.style.clipPath = poly(cut(1));
+    const lifted = cut(-1).map(q => { const k = 2 * f(q); return [q[0] - k * nx, q[1] - k * ny]; });
+    if (lifted.length < 3) { flap.style.display = flapSh.style.display = 'none'; return; }
+    const w = Math.max(...lifted.map(q => f(q))), deg = 90 + Math.atan2(ny, nx) * 180 / Math.PI, g = s > 0 ? deg : 360 - deg;
+    const L = Math.abs(W * Math.sin(g * Math.PI / 180)) + Math.abs(H * Math.cos(g * Math.PI / 180)), c0 = d - (W / 2 * nx + H / 2 * ny) + L / 2, q = v => (c0 + v).toFixed(1) + 'px', r = Math.min(w, W * .28);
+    flap.style.display = flapSh.style.display = 'block';
+    flap.style.clipPath = poly(lifted);
+    flap.style.background = `linear-gradient(${g}deg,#b9b7b0 ${q(0)},#e4e2dc ${q(r * .18)},#fbfaf7 ${q(r * .45)},#efede8 ${q(r * .8)},#f4f3ef ${q(w)})`;
+    // ظل خفيف عند خط الطي وعند حافة الورقة المرفوعة فقط
+    const dim = Math.min(1, w / 60), sw = 30 * dim, c = o => `rgba(0,0,0,${(o * dim).toFixed(2)})`;
+    flapSh.style.background = `linear-gradient(${g}deg,transparent ${q(-sw * 1.4)},${c(.34)} ${q(0)},transparent ${q(1)},transparent ${q(w - 1)},${c(.26)} ${q(w)},transparent ${q(w + sw)})`;
+  }
+  function rustle() {
+    if (!S.sound) return;
+    try { audio ||= new AudioContext(); const n = audio.sampleRate * .28 | 0, b = audio.createBuffer(1, n, audio.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * i / n) ** 2 * (.5 + .5 * Math.sin(i / 210)); const src = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain(); src.buffer = b; f.type = 'bandpass'; f.frequency.value = 3200; f.Q.value = .6; g.gain.value = .22; src.connect(f).connect(g).connect(audio.destination); src.start(); } catch { /* الصوت اختياري */ }
+  }
+
+  // اللمس: سحب للتقليب، نقرة للتنقل، أصبعان أو نقرتان للتكبير
+  const pts = new Map(); let g0 = null, tapT = 0, lastTap = 0;
+  const zoom = () => { book.style.transform = scale > 1 ? `translate(${px}px,${py}px) scale(${scale})` : ''; };
+  const bound = () => { const mx = W * (scale - 1) / 2, my = H * (scale - 1) / 2; px = Math.max(-mx, Math.min(mx, px)); py = Math.max(-my, Math.min(my, py)); zoom(); };
+  const unzoom = () => { scale = 1; px = py = 0; zoom(); };
+  stage.addEventListener('pointerdown', e => {
+    try { stage.setPointerCapture(e.pointerId); } catch { /* حدث مصطنع */ } pts.set(e.pointerId, e);
+    if (pts.size === 2) { const [a, b] = [...pts.values()]; if (T && !busy) finish(false); g0 = { pinch: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), sc: scale }; }
+    else if (pts.size === 1) g0 = { x: e.clientX, y: e.clientY, t: e.timeStamp, px, py, moved: 0 };
+  });
+  stage.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId) || !g0) return; pts.set(e.pointerId, e);
+    if (g0.pinch) { if (pts.size < 2) return; const [a, b] = [...pts.values()]; scale = Math.max(1, Math.min(4, g0.sc * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / g0.pinch)); return bound(); }
+    const dx = e.clientX - g0.x, dy = e.clientY - g0.y; g0.moved = Math.max(g0.moved, Math.hypot(dx, dy));
+    if (scale > 1) { px = g0.px + dx; py = g0.py + dy; return bound(); }
+    if (busy || !g0.moved) return;
+    if (!T && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) && !g0.dead) { const d = dx * (rtl ? 1 : -1) > 0 ? 1 : -1; if (!begin(d)) { g0.dead = 1; toast(d > 0 ? 'هذه آخر صفحة' : 'هذه أول صفحة'); } }
+    if (T) { const v = Math.max(0, Math.min(1, dx * (rtl ? 1 : -1) * T.d / W)); g0.v = v; paint(T.d > 0 ? v * .98 : 1 - v * .98); }
+  });
+  const up = e => {
+    if (!pts.delete(e.pointerId) || !g0) return; const g = g0; if (pts.size) return; g0 = null;
+    if (g.pinch) { if (scale < 1.08) unzoom(); return; }
+    if (T && !busy) return finish(e.type !== 'pointercancel' && (g.v > .3 || (g.v > .04 && e.timeStamp - g.t < 280)));
+    if (e.type === 'pointercancel' || g.moved > 10 || e.timeStamp - g.t > 500) return;
+    if (e.timeStamp - lastTap < 270) { clearTimeout(tapT); lastTap = 0; if (scale > 1) unzoom(); else { const r = stage.getBoundingClientRect(); scale = 2.2; px = (r.width / 2 - (e.clientX - r.left)) * 1.2; py = (r.height / 2 - (e.clientY - r.top)) * 1.2; bound(); } return; }
+    lastTap = e.timeStamp; const fx = (e.clientX - stage.getBoundingClientRect().left) / stage.clientWidth;
+    tapT = setTimeout(() => { if (dead) return; if (scale > 1 || (fx > .28 && fx < .72)) show(!chrome); else go((fx < .5) === rtl ? 1 : -1); }, 250);
+  };
+  stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+  const key = e => { if (e.target.tagName === 'INPUT') return; if (e.key === 'ArrowLeft') go(rtl ? 1 : -1); if (e.key === 'ArrowRight') go(rtl ? -1 : 1); };
+  const show = v => { chrome = v; root.classList.toggle('bare', !v); };
+  range.addEventListener('input', () => jump(range.value - 1));
+
+  function applyFilter() {
+    const f = filterOf(S.filter); lens.style.filter = [f.css, S.bright !== 100 && `brightness(${S.bright / 100})`, S.contrast !== 100 && `contrast(${S.contrast / 100})`].filter(Boolean).join(' ') || 'none';
+    book.classList.toggle('inv', f.dark); root.classList.toggle('dark-read', f.dark);
+    // طبقات اللون فوق الفلتر وليست تحته
+    stage.style.setProperty('--tint', f.tint || 'transparent'); stage.style.setProperty('--warm', `rgba(255,150,40,${S.warm / 250})`);
+    over.style.width = lens.style.width; over.classList.toggle('vigOn', f.vig);
+  }
+  function filtersUi() {
+    const grid = h('div', { class: 'swatches' }, FILTERS.map(f => h('button', { type: 'button', class: S.filter === f.id ? 'on' : '', 'data-f': f.id, onclick: e => { setS({ filter: f.id }); $$('.on', grid).forEach(x => x.classList.remove('on')); e.currentTarget.classList.add('on'); applyFilter(); } },
+      h('i', {}, h('b', { style: { filter: f.css || 'none' } }, 'أبجد'), h('u', { style: { background: f.tint || 'transparent' } })), h('span', {}, f.name))));
+    const sl = (k, t, a, b) => h('label', { class: 'slide' }, h('span', {}, t), h('input', { type: 'range', min: a, max: b, value: S[k], oninput: e => { setS({ [k]: +e.target.value }); applyFilter(); } }));
+    const adj = () => [sl('bright', 'السطوع', 40, 140), sl('contrast', 'التباين', 60, 160), sl('warm', 'الدفء', 0, 100)];
+    const box = h('div', {}, adj());
+    sheet('فلاتر القراءة', grid, box, h('button', { class: 'btn', type: 'button', onclick: () => { setS({ filter: 'normal', bright: 100, contrast: 100, warm: 0 }); $$('.on', grid).forEach(x => x.classList.remove('on')); grid.firstChild.classList.add('on'); box.replaceChildren(...adj()); applyFilter(); } }, 'إرجاع الوضع العادي')).el.classList.add('clear');
+  }
+  function effectsUi() {
+    const grid = h('div', { class: 'chips wrap' }, EFFECTS.map(f => h('button', { type: 'button', class: 'chip' + (S.effect === f.id ? ' on' : ''), 'data-e': f.id, onclick: e => { if (busy || T) return; setS({ effect: f.id }); $$('.on', grid).forEach(x => x.classList.remove('on')); e.currentTarget.classList.add('on'); demo(); } }, f.name)));
+    sheet('حركة تقليب الصفحات', h('p', { class: 'hint' }, 'اختر حركة وشاهدها على الصفحة فوراً.'), grid,
+      h('label', { class: 'switch' }, h('span', {}, 'صوت تقليب الورق'), h('input', { type: 'checkbox', ...(S.sound ? { checked: true } : {}), onchange: e => { setS({ sound: e.target.checked }); rustle(); } }))).el.classList.add('clear');
+  }
+  const demo = () => { if (count > 1) { if (begin(page < count - 1 ? 1 : -1)) finish(true); } };
+  function fontUi() {
+    const step = (t, k, d, a, b, f) => { const o = h('output', {}, f(S[k])), set = x => { setS({ [k]: +Math.max(a, Math.min(b, S[k] + x)).toFixed(1) }); o.textContent = f(S[k]); layout(true); }; return h('div', { class: 'stepper' }, h('span', {}, t), h('button', { type: 'button', 'aria-label': 'تصغير ' + t, onclick: () => set(-d) }, '−'), o, h('button', { type: 'button', 'aria-label': 'تكبير ' + t, onclick: () => set(d) }, '+')); };
+    sheet('الخط', step('حجم الخط', 'size', 1, 13, 34, v => v), step('تباعد الأسطر', 'lh', .1, 1.3, 2.8, v => v.toFixed(1))).el.classList.add('clear');
+  }
+  function flipDir() { if (T || busy) return; rtl = !rtl; meta.flip = rtl ? 'rtl' : 'ltr'; put(meta); range.dir = meta.flip; toast(rtl ? 'التقليب عربي: من اليمين لليسار' : 'التقليب إنجليزي: من اليسار لليمين'); }
+  function mark() { const m = new Set(meta.marks || []); m.has(page) ? m.delete(page) : m.add(page); meta.marks = [...m].sort((a, b) => a - b); put(meta); rest(); toast(m.has(page) ? 'انحفظت العلامة' : 'انحذفت العلامة'); }
+  function toc() {
+    const row = (t, p, c = '') => h('button', { type: 'button', class: c, onclick: () => { close(); jump(p); } }, h('span', {}, t), h('small', {}, p + 1));
+    const m = (meta.marks || []).filter(p => p < count);
+    const close = sheet('الفهرس والعلامات', m.length ? h('h3', {}, 'علاماتي') : '', h('div', { class: 'toc' }, m.map(p => row('صفحة ' + (p + 1), p))), heads.length ? h('h3', {}, 'العناوين') : '', h('div', { class: 'toc' }, heads.map(x => row(x.t, x.p, 'l' + x.l))), !m.length && !heads.length ? h('p', { class: 'hint' }, 'لا توجد عناوين. اضغط على أيقونة العلامة لحفظ صفحة هنا.') : '');
+  }
+  function autoTurn() {
+    if (autoT) { clearInterval(autoT); autoT = 0; return toast('توقف التقليب التلقائي'); }
+    const start = s => { close(); show(false); toast(`يقلب كل ${s} ثانية. اضغط «تلقائي» للإيقاف`); autoT = setInterval(() => { if (page >= count - 1) { clearInterval(autoT); autoT = 0; } else if (!document.hidden && !T) go(1); }, s * 1000); };
+    const close = sheet('التقليب التلقائي', h('div', { class: 'chips wrap' }, [10, 20, 30, 45, 60, 90].map(s => h('button', { class: 'chip', type: 'button', onclick: () => start(s) }, `كل ${s} ثانية`))));
+  }
+  let rw = innerWidth; const onRes = () => { if (dead || (Math.abs(innerWidth - rw) < 2 && isPdf && H === stage.clientHeight)) return; rw = innerWidth; if (T) return; layout(true); applyFilter(); };
+  return {
+    root, async mounted() { addEventListener('keydown', key); addEventListener('resize', onRes); Native?.keepOn(true); await init(); applyFilter(); },
+    leave() { dead = true; clearInterval(autoT); clearTimeout(tapT); removeEventListener('keydown', key); removeEventListener('resize', onRes); Native?.keepOn(false); audio?.close(); if (isPdf && Native) Native.pdfClose(); },
+  };
+}

@@ -1,0 +1,313 @@
+package com.shadowoffice.app;
+
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.res.Configuration;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.Insets;
+import android.graphics.pdf.PdfRenderer;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
+import android.print.PrintAttributes;
+import android.print.PrintManager;
+import android.provider.OpenableColumns;
+import android.util.Base64;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+
+/** غلاف الأندرويد: يعرض الواجهة من داخل التطبيق ويوفر لها الملفات والطباعة وعرض PDF. لا يستخدم الإنترنت. */
+public class MainActivity extends Activity {
+    private static final String HOST = "app.shadowoffice.local", HOME = "https://" + HOST + "/index.html";
+    private static final int PICK = 1, SAVE = 2;
+    private WebView web;
+    private FrameLayout root;
+    private ValueCallback<Uri[]> chooser;
+    private byte[] pending;
+    private volatile String incomingName;
+    private WebView printer;
+    private final Object pdfLock = new Object();
+    private PdfRenderer pdf;
+    private String pdfId;
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        root = new FrameLayout(this);
+        web = new WebView(this);
+        root.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        setContentView(root);
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            root.setOnApplyWindowInsetsListener((v, in) -> {
+                Insets i = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                v.setPadding(i.left, i.top, i.right, i.bottom);
+                return WindowInsets.CONSUMED;
+            });
+        }
+        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setTextZoom(100);
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        web.addJavascriptInterface(new Bridge(), "Native");
+        web.setWebViewClient(new WebViewClient() {
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return serve(r.getUrl()); }
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                if (HOST.equals(r.getUrl().getHost())) return false;
+                String sc = r.getUrl().getScheme();
+                if ("https".equals(sc) || "http".equals(sc) || "mailto".equals(sc) || "tel".equals(sc))
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl())); } catch (Exception ignored) { }
+                return true;
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                if (chooser != null) chooser.onReceiveValue(null);
+                chooser = cb;
+                String[] accept = p.getAcceptTypes();
+                boolean image = accept.length > 0 && accept[0].startsWith("image/");
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(image ? "image/*" : "*/*");
+                i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+                try { startActivityForResult(i, PICK); } catch (Exception e) { chooser = null; return false; }
+                return true;
+            }
+        });
+        receive(getIntent());
+        paintBars(night());
+        web.loadUrl(HOME);
+    }
+
+    private boolean night() { return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES; }
+
+    @SuppressWarnings("deprecation")
+    private void paintBars(boolean dark) {
+        int c = Color.parseColor(dark ? "#141513" : "#F1F2EE");
+        root.setBackgroundColor(c);
+        web.setBackgroundColor(c);
+        getWindow().setStatusBarColor(c);
+        getWindow().setNavigationBarColor(Build.VERSION.SDK_INT >= 26 || dark ? c : Color.BLACK);
+        int f = 0;
+        if (!dark) { f = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR; if (Build.VERSION.SDK_INT >= 26) f |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR; }
+        if (Build.VERSION.SDK_INT >= 30) f |= View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+        getWindow().getDecorView().setSystemUiVisibility(f);
+    }
+
+    // ---- تقديم ملفات الواجهة وصفحات PDF ----
+    private static WebResourceResponse res(int code, String mime, InputStream in) {
+        WebResourceResponse r = new WebResourceResponse(mime, mime.startsWith("text/") ? "utf-8" : null, in);
+        r.setStatusCodeAndReasonPhrase(code, code == 200 ? "OK" : "Not Found");
+        return r;
+    }
+
+    private WebResourceResponse serve(Uri u) {
+        if ("data".equals(u.getScheme()) || "blob".equals(u.getScheme())) return null;
+        WebResourceResponse none = res(404, "text/plain", new ByteArrayInputStream(new byte[0]));
+        String path = u.getPath();
+        if (!HOST.equals(u.getHost()) || path == null || path.contains("..")) return none;
+        path = path.substring(1);
+        try {
+            if (path.equals("incoming")) return res(200, "application/octet-stream", new FileInputStream(new File(getCacheDir(), "incoming.bin")));
+            if (path.startsWith("pdf/")) {
+                String[] p = path.split("/");
+                String w = u.getQueryParameter("w");
+                byte[] b = page(p[1], Integer.parseInt(p[2]), w == null ? 1000 : Integer.parseInt(w));
+                return b == null ? none : res(200, "image/jpeg", new ByteArrayInputStream(b));
+            }
+            String m = path.endsWith(".html") ? "text/html" : path.endsWith(".js") ? "text/javascript" : path.endsWith(".css") ? "text/css" : path.endsWith(".png") ? "image/png" : "application/octet-stream";
+            return res(200, m, getAssets().open("www/" + path));
+        } catch (Exception e) { return none; }
+    }
+
+    private File pdfFile(String id) {
+        if (!id.matches("[a-z0-9]{1,40}")) throw new IllegalArgumentException();
+        File d = new File(getCacheDir(), "pdf");
+        d.mkdirs();
+        return new File(d, id + ".pdf");
+    }
+
+    private void closePdf() {
+        synchronized (pdfLock) { if (pdf != null) try { pdf.close(); } catch (Exception ignored) { } pdf = null; pdfId = null; }
+    }
+
+    private int openPdf(String id) {
+        synchronized (pdfLock) {
+            if (pdf != null && id.equals(pdfId)) return pdf.getPageCount();
+            closePdf();
+            File f = pdfFile(id);
+            if (!f.exists()) return 0;
+            try {
+                pdf = new PdfRenderer(ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY));
+                pdfId = id;
+                return pdf.getPageCount();
+            } catch (Exception e) { f.delete(); return 0; }
+        }
+    }
+
+    private byte[] page(String id, int i, int w) {
+        synchronized (pdfLock) {
+            if (openPdf(id) <= i || i < 0) return null;
+            try (PdfRenderer.Page p = pdf.openPage(i)) {
+                w = Math.max(200, Math.min(2000, w));
+                int h = Math.max(1, Math.round(w * (float) p.getHeight() / p.getWidth()));
+                if (h > 3200) { w = Math.max(1, Math.round(w * 3200f / h)); h = 3200; }
+                Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                b.eraseColor(Color.WHITE);
+                p.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                ByteArrayOutputStream o = new ByteArrayOutputStream();
+                b.compress(Bitmap.CompressFormat.JPEG, 90, o);
+                b.recycle();
+                return o.toByteArray();
+            }
+        }
+    }
+
+    private static void copy(InputStream in, OutputStream out) throws IOException {
+        byte[] b = new byte[65536];
+        for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
+    }
+
+    // ---- فتح ملف من تطبيق آخر ----
+    private void receive(Intent i) {
+        if (i == null || !Intent.ACTION_VIEW.equals(i.getAction()) || i.getData() == null || !"content".equals(i.getData().getScheme())) return;
+        final Uri u = i.getData();
+        i.setAction(Intent.ACTION_MAIN);
+        new Thread(() -> {
+            String name = "file";
+            try (Cursor c = getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                if (c != null && c.moveToFirst() && c.getString(0) != null) name = c.getString(0);
+            } catch (Exception ignored) { }
+            try (InputStream in = getContentResolver().openInputStream(u); OutputStream o = new FileOutputStream(new File(getCacheDir(), "incoming.bin"))) {
+                copy(in, o);
+                incomingName = name;
+                runOnUiThread(() -> web.evaluateJavascript("window.appReady&&appIncoming()", null));
+            } catch (Exception e) { say("تعذّر فتح الملف"); }
+        }).start();
+    }
+
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); receive(i); }
+
+    private void say(String t) { runOnUiThread(() -> Toast.makeText(this, t, Toast.LENGTH_LONG).show()); }
+
+    @Override protected void onActivityResult(int code, int result, Intent d) {
+        super.onActivityResult(code, result, d);
+        if (code == PICK && chooser != null) {
+            Uri[] out = null;
+            if (result == RESULT_OK && d != null) {
+                ClipData c = d.getClipData();
+                if (c != null) { out = new Uri[c.getItemCount()]; for (int k = 0; k < out.length; k++) out[k] = c.getItemAt(k).getUri(); }
+                else if (d.getData() != null) out = new Uri[]{d.getData()};
+            }
+            chooser.onReceiveValue(out);
+            chooser = null;
+        } else if (code == SAVE) {
+            final byte[] b = pending;
+            pending = null;
+            if (result != RESULT_OK || d == null || d.getData() == null) return;
+            if (b == null) { say("لم يُحفظ الملف، حاول مرة ثانية"); return; }
+            final Uri u = d.getData();
+            new Thread(() -> {
+                try (OutputStream o = getContentResolver().openOutputStream(u)) { o.write(b); say("تم حفظ الملف"); }
+                catch (Exception e) { say("تعذّر حفظ الملف"); }
+            }).start();
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override public void onBackPressed() {
+        web.evaluateJavascript("window.appBack?appBack():false", v -> { if (!"true".equals(v)) moveTaskToBack(true); });
+    }
+
+    @Override public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        web.evaluateJavascript("window.appTheme&&appTheme()", null);
+    }
+
+    @Override protected void onDestroy() { closePdf(); root.removeAllViews(); web.destroy(); super.onDestroy(); }
+
+    private static String safe(String n) { n = n.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", " ").trim(); return n.isEmpty() ? "file" : n; }
+
+    /** الدوال المتاحة للواجهة */
+    public class Bridge {
+        @JavascriptInterface public boolean isDark() { return night(); }
+        @JavascriptInterface public void setBars(boolean dark) { runOnUiThread(() -> paintBars(dark)); }
+        @JavascriptInterface public void keepOn(boolean on) {
+            runOnUiThread(() -> { if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); });
+        }
+        @JavascriptInterface public String incomingName() { String n = incomingName; incomingName = null; return n; }
+
+        @JavascriptInterface public void saveFile(String name, String mime, String data) {
+            byte[] b = Base64.decode(data, Base64.DEFAULT);
+            runOnUiThread(() -> {
+                pending = b;
+                try { startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime).putExtra(Intent.EXTRA_TITLE, safe(name)), SAVE); }
+                catch (Exception e) { pending = null; say("لا يوجد مدير ملفات على هذا الجهاز"); }
+            });
+        }
+
+        @JavascriptInterface public void shareFile(String name, String mime, String data) {
+            try {
+                File d = new File(getCacheDir(), "share");
+                d.mkdirs();
+                File[] old = d.listFiles();
+                if (old != null) for (File f : old) f.delete();
+                File f = new File(d, safe(name));
+                try (OutputStream o = new FileOutputStream(f)) { o.write(Base64.decode(data, Base64.DEFAULT)); }
+                Uri u = new Uri.Builder().scheme("content").authority(getPackageName() + ".share").appendPath(f.getName()).build();
+                Intent i = new Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                i.setClipData(ClipData.newRawUri(name, u));
+                runOnUiThread(() -> startActivity(Intent.createChooser(i, name).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)));
+            } catch (Exception e) { say("تعذّرت المشاركة"); }
+        }
+
+        @JavascriptInterface public void printHtml(String title, String html) {
+            runOnUiThread(() -> {
+                printer = new WebView(MainActivity.this);
+                printer.setWebViewClient(new WebViewClient() {
+                    @Override public void onPageFinished(WebView v, String url) {
+                        PrintManager pm = (PrintManager) getSystemService(Context.PRINT_SERVICE);
+                        try { pm.print(title, v.createPrintDocumentAdapter(title), new PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build()); }
+                        catch (Exception e) { say("الطباعة غير متاحة على هذا الجهاز"); }
+                    }
+                });
+                printer.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
+            });
+        }
+
+        @JavascriptInterface public int pdfOpen(String id) { return openPdf(id); }
+        @JavascriptInterface public void pdfBegin(String id) { closePdf(); pdfFile(id).delete(); }
+        @JavascriptInterface public void pdfChunk(String id, String data) {
+            try (OutputStream o = new FileOutputStream(pdfFile(id), true)) { o.write(Base64.decode(data, Base64.DEFAULT)); } catch (IOException e) { say("المساحة ممتلئة"); }
+        }
+        @JavascriptInterface public void pdfClose() { closePdf(); }
+        @JavascriptInterface public void pdfForget(String id) { closePdf(); pdfFile(id).delete(); }
+    }
+}
