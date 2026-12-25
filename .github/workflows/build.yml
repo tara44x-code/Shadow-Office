@@ -31,7 +31,7 @@ jobs:
           cores: 4
           profile: pixel_6
           disable-animations: false
-          emulator-options: -no-window -gpu swiftshader_indirect -memory 4096 -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swiftshader -memory 4096 -noaudio -no-boot-anim -camera-back none
           script: timeout -k 10 420 node tests/device.mjs
       - name: Screens
         if: always()

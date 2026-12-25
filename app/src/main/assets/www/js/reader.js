@@ -58,7 +58,7 @@ export async function openReader(meta, nav) {
   function fill(e, i) {
     if (e.at === i) return; e.at = i; e.no.textContent = i >= 0 && i < count ? i + 1 : '';
     if (isPdf) { e.inner.replaceChildren(); if (i >= 0 && i < count) e.inner.append(pdfImg(i)); }
-    else e.inner.style.transform = `translate3d(${(rtl ? 1 : -1) * i * e.step}px,0,0)`;
+    else e.inner.style.transform = `translateX(${(rtl ? 1 : -1) * i * e.step}px)`;
   }
   const cache = new Map();
   function pdfImg(i) {
