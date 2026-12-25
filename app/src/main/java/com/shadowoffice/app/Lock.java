@@ -63,7 +63,7 @@ final class Lock {
         open(0, null);
     }
     void set(Done d) { open(on() ? 4 : 1, d); }
-    void remove(Done d) { open(3, d); }
+    void remove(Done d) { if (on()) open(3, d); else d.done(false); }
 
     /** زر الرجوع. يرجع true إذا كانت الشاشة قفلاً حقيقياً ويجب الخروج */
     boolean back() { if (mode == 0) return true; if (!busy) end(false); return false; }
@@ -115,7 +115,7 @@ final class Lock {
             lp.setMargins(dp(7), dp(small ? 3 : 7), dp(7), dp(small ? 3 : 7));
             g.addView(b, lp);
         }
-        box.addView(g);
+        box.addView(g, new LinearLayout.LayoutParams(-2, -2));
         if (m == 0 && bio() && canBio()) link(box, "استخدام البصمة", v -> finger());
         else if (m != 0) link(box, "إلغاء", v -> { if (!busy) end(false); });
         panel = box;
