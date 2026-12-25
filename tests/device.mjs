@@ -1,8 +1,8 @@
 // فحص على محاكي أندرويد حقيقي عبر adb
 import { execFileSync as x } from 'node:child_process'; import { writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 const OUT = 'tests/out/device'; mkdirSync(OUT, { recursive: true });
-const adb = (...a) => x('adb', a, { maxBuffer: 5e7 }).toString(), W = ms => new Promise(r => setTimeout(r, ms)), PKG = 'com.shadowoffice.app';
-const shot = n => writeFileSync(`${OUT}/${n}.png`, x('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 5e7 }));
+const adb = (...a) => x('adb', a, { maxBuffer: 5e7, timeout: 60000, killSignal: 'SIGKILL' }).toString(), W = ms => new Promise(r => setTimeout(r, ms)), PKG = 'com.shadowoffice.app';
+const shot = n => writeFileSync(`${OUT}/${n}.png`, x('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 5e7, timeout: 60000, killSignal: 'SIGKILL' }));
 process.exitCode = 1; // يبقى فاشلاً إلى أن تكتمل كل الفحوص
 let fail = 0; const ok = (n, c, i = '') => { if (!c) fail++; console.log(c ? '✓' : '✗', n, c ? '' : i); };
 const apk = t => { const d = `app/build/outputs/apk/${t}/`; return d + readdirSync(d).find(f => f.endsWith('.apk')); };
@@ -23,9 +23,9 @@ const pdf = n => { const o = ['<</Type/Catalog/Pages 2 0 R>>', `<</Type/Pages/Co
 // ينتظر حتى يتحقق الشرط ويطبع الزمن
 const until = async (ev, js, re, ms = 12000) => { const t = Date.now(); let v; do { v = String(await ev(js)); if (re.test(v)) { console.log(`   (${Date.now() - t}ms)`); return true; } await W(150); } while (Date.now() - t < ms); console.log('   آخر قيمة:', v, 'الأحداث:', await ev('JSON.stringify(window.__ev||[])')); return false; };
 const run = async () => {
-  adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1'); adb('install', '-r', apk('debug')); adb('logcat', '-c'); adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`);
+  adb('shell', 'wm', 'size', '720x1560'); adb('shell', 'wm', 'density', '280'); adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1'); adb('install', '-r', apk('debug')); adb('logcat', '-c'); adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`);
   let ev = await connect(); await W(1500); shot('1-home'); console.log('WebView', await ev('navigator.userAgent.match(/Chrome\\/\\d+/)[0]'));
-  const dpr = await ev('devicePixelRatio'), [sw, sh] = /(\d+)x(\d+)/.exec(adb('shell', 'wm', 'size')).slice(1).map(Number);
+  const dpr = await ev('devicePixelRatio'), [sw, sh] = [720, 1560];
   ok('الأشرطة لا تغطي الواجهة', await ev('innerHeight*devicePixelRatio') < sh - 20, [await ev('innerHeight'), dpr, sh]);
   const book = "(()=>{const b=document.querySelector('.book');return b?b.dataset.page+'/'+b.dataset.count:'none'})()";
   await ev("(async()=>{const g=(await shadow.list())[0];await shadow.nav.go('read',g.id)})()"); await W(1500); ok('القارئ', /^0\/[2-9]/.test(await ev(book)), await ev(book)); shot('2-reader');

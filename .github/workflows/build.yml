@@ -3,10 +3,11 @@ on:
   push: { branches: [main] }
   workflow_dispatch:
 permissions: { contents: write }
+concurrency: { group: build, cancel-in-progress: true }
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
     env: { BUILD_NO: "${{ github.run_number }}" }
     steps:
       - uses: actions/checkout@v4
@@ -31,7 +32,7 @@ jobs:
           profile: pixel_6
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -memory 4096 -noaudio -no-boot-anim -camera-back none
-          script: node tests/device.mjs
+          script: timeout -k 10 420 node tests/device.mjs
       - name: Screens
         if: always()
         run: |
