@@ -104,15 +104,17 @@ export async function openReader(meta, nav) {
     const f = ([x, y]) => x * nx + y * ny - d, box = [[0, 0], [W, 0], [W, H], [0, H]];
     const cut = keep => { const o = []; for (let i = 0; i < 4; i++) { const a = box[i], b = box[(i + 1) % 4], fa = f(a) * keep, fb = f(b) * keep; if (fa >= 0) o.push(a); if (fa * fb < 0) { const t = fa / (fa - fb); o.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); } } return o; };
     const mx = ([x, y]) => s > 0 ? [x, y] : [W - x, y], poly = a => a.length > 2 ? `polygon(${a.map(mx).map(q => q[0].toFixed(1) + 'px ' + q[1].toFixed(1) + 'px').join(',')})` : 'polygon(0 0,0 0,0 0)';
-    A.style.clipPath = poly(cut(1));
+    const V = window.__v || '';
+    if (V !== 'noclip') A.style.clipPath = poly(cut(1));
     const lifted = cut(-1).map(q => { const k = 2 * f(q); return [q[0] - k * nx, q[1] - k * ny]; });
     if (lifted.length < 3) { flap.style.display = flapSh.style.display = 'none'; return; }
     const w = Math.max(...lifted.map(q => f(q))), deg = 90 + Math.atan2(ny, nx) * 180 / Math.PI, g = s > 0 ? deg : 360 - deg;
     const L = Math.abs(W * Math.sin(g * Math.PI / 180)) + Math.abs(H * Math.cos(g * Math.PI / 180)), c0 = d - (W / 2 * nx + H / 2 * ny) + L / 2, q = v => (c0 + v).toFixed(1) + 'px', r = Math.min(w, W * .28);
-    flap.style.display = flapSh.style.display = 'block';
+    flap.style.display = V === 'noflap' ? 'none' : 'block'; flapSh.style.display = V === 'noshadow' || V === 'noflap' ? 'none' : 'block';
     flap.style.clipPath = poly(lifted);
     flap.style.background = `linear-gradient(${g}deg,#b9b7b0 ${q(0)},#e4e2dc ${q(r * .18)},#fbfaf7 ${q(r * .45)},#efede8 ${q(r * .8)},#f4f3ef ${q(w)})`;
     // ظل خفيف عند خط الطي وعند حافة الورقة المرفوعة فقط
+    if (V === 'flat') { flap.style.background = '#eee'; flapSh.style.background = 'none'; return; }
     const dim = Math.min(1, w / 60), sw = 30 * dim, c = o => `rgba(0,0,0,${(o * dim).toFixed(2)})`;
     flapSh.style.background = `linear-gradient(${g}deg,transparent ${q(-sw * 1.4)},${c(.34)} ${q(0)},transparent ${q(1)},transparent ${q(w - 1)},${c(.26)} ${q(w)},transparent ${q(w + sw)})`;
   }

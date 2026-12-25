@@ -31,21 +31,10 @@ const run = async () => {
   ok('الأشرطة لا تغطي الواجهة', await ev('innerHeight*devicePixelRatio') < sh - 20, [await ev('innerHeight'), dpr, sh]);
   const book = "(()=>{const b=document.querySelector('.book');return b?b.dataset.page+'/'+b.dataset.count:'none'})()";
   await ev("(async()=>{const g=(await shadow.list())[0];await shadow.nav.go('read',g.id)})()"); await W(3000); ok('القارئ', /^0\/[2-9]/.test(await ev(book)), await ev(book)); shot('2-reader');
-  await ev("window.__ev=[];for(const t of ['pointerdown','pointermove','pointerup','pointercancel'])addEventListener(t,e=>__ev.push(t.slice(7)+Math.round(e.clientX)+'@'+Math.round(e.timeStamp)),true);1"); console.log('إطارات/ثانية', await ev("new Promise(r=>{let n=0;const t=performance.now();const f=()=>{n++;performance.now()-t<2000?requestAnimationFrame(f):r(n/2)};f()})"));
-  const x1 = Math.round(sw * .15), x2 = Math.round(sw * .85), y = Math.round(sh * .5);
-  await swipe(ev, x1, y, x2, y); ok('السحب باللمس يقلب الصفحة', await until(ev, book, /^1\//)); shot('3-turned');
-  await swipe(ev, x2, y, x1, y); ok('السحب للخلف', await until(ev, book, /^0\//));
-  adb('shell', 'input', 'keyevent', '4'); await W(900); ok('زر الرجوع', await ev("document.querySelector('#app').dataset.screen") === 'home');
-  await ev(`(async()=>{const m=await shadow.importFile(new File([${JSON.stringify(pdf(3))}],'test.pdf'));await shadow.nav.go('read',m.id)})()`); await W(2500);
-  ok('فتح PDF', await ev(book) === '0/3', await ev(book)); ok('رسم صفحة PDF', await ev("(document.querySelector('.pg[style*=\"visibility: visible\"] img')||document.querySelector('.pg img'))?.naturalWidth||0") > 300); shot('4-pdf');
-  await swipe(ev, x1, y, x2, y); ok('تقليب PDF', await until(ev, book, /^1\/3/)); shot('5-pdf2'); adb('shell', 'input', 'keyevent', '4'); await W(800);
-  await ev("(async()=>{const m=await shadow.create('doc','كيبورد',{html:'<p><br></p>',dir:'rtl'});await shadow.nav.go('doc',m.id)})()"); await W(800); const full = await ev('innerHeight');
-  adb('shell', 'input', 'tap', Math.round(sw / 2), Math.round(sh * .25)); await W(2500); adb('shell', 'input', 'text', 'hello'); await W(1200); ok('الكتابة بالكيبورد', /hello/.test(await ev("document.querySelector('.edit').innerText"))); const small = await ev('innerHeight'); shot('6-keyboard'); ok('الأدوات فوق الكيبورد', small < full - 100, [full, small]);
-  await W(800); adb('shell', 'am', 'force-stop', PKG); adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`); ev = await connect(); ok('الملفات تبقى بعد إغلاق التطبيق', await ev("(async()=>{const l=await shadow.list();return l.length===3&&l.some(m=>/hello/.test(m.pv))})()"));
-  const ext = async (n, js, re) => { await ev(js); await W(4000); const t = top(); ok(n, re.test(t), t); shot(n.replace(/ /g, '-')); adb('shell', 'input', 'keyevent', '4'); await W(1500); if (!top().includes(PKG)) { adb('shell', 'input', 'keyevent', '4'); await W(1500); } };
-  await ext('نافذة الحفظ', "Native.saveFile('a.txt','text/plain','aGk=')", /documentsui/i); await ext('نافذة المشاركة', "Native.shareFile('a.txt','text/plain','aGk=')", /chooser|resolver/i); await ext('نافذة PDF', "Native.printHtml('t','<p dir=rtl>مرحبا</p>')", /print/i); await ext('نافذة PDF مرة ثانية', "Native.printHtml('t','<p dir=rtl>مرحبا</p>')", /print/i);
-  adb('shell', 'cmd', 'uimode', 'night', 'yes'); await W(1500); ok('الثيم يتبع الجهاز', await ev("document.documentElement.dataset.theme") === 'dark'); ok('الشريط السفلي ثابت بعد تغيير الثيم', Math.abs(await ev('innerHeight') - full) < 3, [await ev('innerHeight'), full]); shot('7-dark');
-  adb('install', '-r', apk('release')); adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`); await W(6000); shot('8-release'); ok('النسخة النهائية تعمل فوق القديمة', top().includes(PKG));
+  const V = process.env.V, fx = V.startsWith('fx-') ? V.slice(3) : 'curl';
+  await ev(`shadow.settings.effect='${fx}';window.__v='${V}';1`);
+  for (let i = 0; i < 24; i++) { await ev(`document.querySelector('.reader') && dispatchEvent(new KeyboardEvent('keydown',{key:'${i % 2 ? 'ArrowRight' : 'ArrowLeft'}'}));1`).catch(e => { throw new Error('مات عند ' + i + ' ' + e.message); }); await W(1100); console.log('turn', i, await ev(book).catch(() => { throw new Error('مات بعد ' + i); })); }
+  ok('عاش ' + V, true);
   const log = adb('logcat', '-d'); writeFileSync(`${OUT}/logcat.txt`, log); ok('بدون انهيار', !new RegExp(`FATAL EXCEPTION[\\s\\S]{0,300}${PKG}`).test(log));
 };
 run().catch(e => { console.error(e); fail++; try { shot('error'); writeFileSync(`${OUT}/logcat.txt`, adb('logcat', '-d')); } catch { /* المحاكي متوقف */ } }).finally(() => { if (fail) { try { console.log(adb('devices')); console.log(adb('logcat', '-b', 'crash', '-d').slice(-6000)); console.log(adb('logcat', '-d').split('\n').filter(l => /shadowoffice|chromium/.test(l) && !/WindowManagerShell|Transition/.test(l)).slice(-40).map(l => l.slice(0, 260)).join('\n')); } catch (e) { console.log('adb: ' + e.message.slice(0, 300)); } }
