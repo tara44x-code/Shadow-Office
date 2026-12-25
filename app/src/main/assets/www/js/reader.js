@@ -143,7 +143,9 @@ export async function openReader(meta, nav) {
   const up = e => {
     if (!pts.delete(e.pointerId) || !g0) return; const g = g0; if (pts.size) return; g0 = null;
     if (g.pinch) { if (scale < 1.08) unzoom(); return; }
-    if (T && !busy) return finish(e.type !== 'pointercancel' && (g.v > .3 || (g.v > .04 && e.timeStamp - g.t < 280)));
+    // آخر موقع للإصبع قد يصل مع الرفع فقط إذا كان الجهاز بطيئاً
+    if (T && !busy && e.type === 'pointerup') g.v = Math.max(0, Math.min(1, (e.clientX - g.x) * (rtl ? 1 : -1) * T.d / W));
+    if (T && !busy) return finish(e.type !== 'pointercancel' && (g.v > .22 || (g.v > .04 && e.timeStamp - g.t < 280)));
     if (e.type === 'pointercancel' || g.moved > 10 || e.timeStamp - g.t > 500) return;
     if (e.timeStamp - lastTap < 270) { clearTimeout(tapT); lastTap = 0; if (scale > 1) unzoom(); else { const r = stage.getBoundingClientRect(); scale = 2.2; px = (r.width / 2 - (e.clientX - r.left)) * 1.2; py = (r.height / 2 - (e.clientY - r.top)) * 1.2; bound(); } return; }
     lastTap = e.timeStamp; const fx = (e.clientX - stage.getBoundingClientRect().left) / stage.clientWidth;
