@@ -8,7 +8,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy: { fail-fast: false, matrix: { api: [30, 34, 35] } }
+    strategy: { fail-fast: false, matrix: { api: [33, 34, 35] } }
     env: { BUILD_NO: "${{ github.run_number }}" }
     steps:
       - uses: actions/checkout@v4
@@ -43,13 +43,21 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "device-test-${{ matrix.api }}", path: tests/out/device }
-      - name: Prepare APK
-        run: cp app/build/outputs/apk/release/app-release.apk Shadow-Office.apk
       - uses: actions/upload-artifact@v4
-        with: { name: "Shadow-Office-${{ matrix.api }}", path: Shadow-Office.apk }
-      # النشر في صفحة Releases يبدأ بيد صاحب المستودع فقط: Actions ثم Build APK ثم Run workflow
+        if: matrix.api == 34
+        with: { name: tested-apk, path: app/build/outputs/apk/release/app-release.apk, retention-days: 1 }
+  # لا يبدأ إلا إذا نجحت كل نسخ الأندرويد
+  apk:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: tested-apk }
+      - run: mv app-release.apk Shadow-Office.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: Shadow-Office-APK, path: Shadow-Office.apk }
+      # النشر في Releases يبدأ بيد صاحب المستودع فقط: Actions ثم Build APK ثم Run workflow
       - name: Publish release
         if: github.event_name == 'workflow_dispatch'
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: |
-          gh release create "v1.0.$BUILD_NO" Shadow-Office.apk --title "Shadow Office 1.0.$BUILD_NO" --notes "نزّل ملف Shadow-Office.apk وافتحه على موبايلك. اجتاز هذا الإصدار فحص محاكي أندرويد 14."
+        env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", BUILD_NO: "${{ github.run_number }}" }
+        run: gh release create "v1.0.$BUILD_NO" Shadow-Office.apk --target "$GITHUB_SHA" --title "Shadow Office 1.0.$BUILD_NO" --notes "نزّل Shadow-Office.apk وافتحه على موبايلك. اجتاز فحص محاكي أندرويد 13 و14 و15."

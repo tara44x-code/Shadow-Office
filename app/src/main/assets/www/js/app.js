@@ -10,7 +10,7 @@ import { GUIDE } from './templates.js';
 const mq = matchMedia('(prefers-color-scheme: dark)');
 export function applyTheme() {
   const dark = S.theme === 'dark' || (S.theme === 'auto' && (Native ? Native.isDark() : mq.matches));
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light'; Native?.setBars(dark);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light'; Native?.setBars(dark); dispatchEvent(new Event('themechange'));
 }
 mq.addEventListener('change', applyTheme); window.appTheme = applyTheme;
 

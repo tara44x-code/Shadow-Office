@@ -25,7 +25,7 @@ export async function openHome(nav, tab = 'files') {
   let files = await list(), q = '', kind = 'all';
   const main = h('div', { class: 'scroll home' });
   const themeBtn = ib('auto', 'تغيير الثيم', () => { setS({ theme: document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark' }); applyTheme(); setIcon(); if (tab === 'settings') draw(); });
-  const setIcon = () => { themeBtn.innerHTML = icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon'); }; setIcon();
+  const setIcon = () => { themeBtn.innerHTML = icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon'); }; setIcon(); addEventListener('themechange', setIcon);
   const navb = h('nav', { class: 'nav' });
   const root = h('main', { class: 'homeroot' }, h('header', { class: 'brand' }, h('img', { src: 'img/icon.png', alt: '' }), h('h1', {}, 'Shadow ', h('mark', {}, 'Office')), themeBtn), main, navb);
   const open = m => nav.go(m.type === 'sheet' ? 'sheet' : m.type === 'pdf' ? 'read' : 'doc', m.id);
@@ -67,7 +67,7 @@ export async function openHome(nav, tab = 'files') {
   }
   async function backup() { toast('يجهّز النسخة…'); const o = []; for (const m of files) { let b = await getBody(m.id); if (b instanceof Blob) b = { pdf: b64(new Uint8Array(await b.arrayBuffer())) }; o.push({ m, b }); } const d = new Date(); exportFile(`Shadow-Office-${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}.json`, 'application/json', JSON.stringify({ app: 'shadow-office', v: 1, files: o })); }
   function restore() { const f = h('input', { type: 'file', accept: '.json,application/json,application/octet-stream', onchange: async () => { try { const n = await restoreText(await f.files[0].text()); await refresh(); toast(`رجع ${n} ملف`); } catch { toast('هذا الملف ليس نسخة احتياطية صالحة'); } } }); f.click(); }
-  draw(); return { root, mounted() {}, leave() {}, refresh };
+  draw(); return { root, mounted() {}, leave() { removeEventListener('themechange', setIcon); }, refresh };
 }
 export async function restoreText(t) {
   const o = JSON.parse(t); if (o.app !== 'shadow-office' || !Array.isArray(o.files)) throw 0; const have = new Set((await list()).map(x => x.id)); let n = 0;
