@@ -27,10 +27,16 @@ jobs:
           api-level: 34
           target: google_apis
           arch: x86_64
+          cores: 4
           profile: pixel_6
           disable-animations: false
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swiftshader_indirect -memory 4096 -noaudio -no-boot-anim -camera-back none
           script: node tests/device.mjs
+      - name: Screens
+        if: always()
+        run: |
+          free -m; sudo dmesg | tail -5
+          for f in tests/out/device/*.png; do [ -f "$f" ] && convert "$f" -resize 300x -quality 60 /tmp/s.jpg && echo "IMG $(basename "$f" .png) $(base64 -w0 /tmp/s.jpg)"; done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: device-test, path: tests/out/device }

@@ -3,6 +3,7 @@ import { execFileSync as x } from 'node:child_process'; import { writeFileSync, 
 const OUT = 'tests/out/device'; mkdirSync(OUT, { recursive: true });
 const adb = (...a) => x('adb', a, { maxBuffer: 5e7 }).toString(), W = ms => new Promise(r => setTimeout(r, ms)), PKG = 'com.shadowoffice.app';
 const shot = n => writeFileSync(`${OUT}/${n}.png`, x('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 5e7 }));
+process.exitCode = 1; // يبقى فاشلاً إلى أن تكتمل كل الفحوص
 let fail = 0; const ok = (n, c, i = '') => { if (!c) fail++; console.log(c ? '✓' : '✗', n, c ? '' : i); };
 const apk = t => { const d = `app/build/outputs/apk/${t}/`; return d + readdirSync(d).find(f => f.endsWith('.apk')); };
 const top = () => adb('shell', 'dumpsys', 'activity', 'activities').split('\n').filter(l => /ResumedActivity/.test(l)).join('\n');
@@ -12,8 +13,8 @@ async function connect() {
     try {
       adb('forward', 'tcp:9333', `localabstract:webview_devtools_remote_${pid}`);
       const t = (await (await fetch('http://127.0.0.1:9333/json')).json()).find(p => p.url.includes('shadowoffice')), ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
-      let id = 0; const wait = {}; ws.onmessage = e => { const m = JSON.parse(e.data); wait[m.id]?.(m); };
-      const ev = js => new Promise((res, rej) => { const k = ++id; wait[k] = m => { const r = m.result; r?.exceptionDetails ? rej(new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)) : res(r?.result?.value); }; ws.send(JSON.stringify({ id: k, method: 'Runtime.evaluate', params: { expression: js, awaitPromise: true, returnByValue: true, userGesture: true } })); });
+      let id = 0; const wait = {}; ws.onclose = () => { for (const k in wait) wait[k]({ dead: 1 }); wait.closed = 1; }; ws.onmessage = e => { const m = JSON.parse(e.data); wait[m.id]?.(m); };
+      const ev = js => new Promise((res, rej) => { if (wait.closed) return rej(new Error('انقطع الاتصال بالتطبيق')); const k = ++id; const t = setTimeout(() => rej(new Error('انتهت المهلة')), 30000); wait[k] = m => { delete wait[k]; clearTimeout(t); if (m.dead) return rej(new Error('انقطع الاتصال بالتطبيق')); const r = m.result; r?.exceptionDetails ? rej(new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)) : res(r?.result?.value); }; ws.send(JSON.stringify({ id: k, method: 'Runtime.evaluate', params: { expression: js, awaitPromise: true, returnByValue: true, userGesture: true } })); });
       for (let k = 0; k < 40; k++) { if (await ev('!!window.appReady')) return ev; await W(500); }
     } catch { /* لم يجهز بعد */ } await W(1500);
   } throw new Error('الواجهة لم تعمل');
@@ -42,4 +43,5 @@ const run = async () => {
   adb('install', '-r', apk('release')); adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`); await W(6000); shot('8-release'); ok('النسخة النهائية تعمل فوق القديمة', top().includes(PKG));
   const log = adb('logcat', '-d'); writeFileSync(`${OUT}/logcat.txt`, log); ok('بدون انهيار', !new RegExp(`FATAL EXCEPTION[\\s\\S]{0,300}${PKG}`).test(log));
 };
-run().catch(e => { console.error(e); fail++; try { shot('error'); writeFileSync(`${OUT}/logcat.txt`, adb('logcat', '-d')); } catch { /* المحاكي متوقف */ } }).finally(() => { console.log(fail ? `فشل ${fail}` : 'كل الفحوص نجحت'); process.exit(fail ? 1 : 0); });
+run().catch(e => { console.error(e); fail++; try { shot('error'); writeFileSync(`${OUT}/logcat.txt`, adb('logcat', '-d')); } catch { /* المحاكي متوقف */ } }).finally(() => { if (fail) { try { console.log(adb('devices')); console.log(adb('logcat', '-d').split('\n').filter(l => /FATAL|crash|chromium|AndroidRuntime|lowmemory|died|libc |DEBUG|OutOfMemory/i.test(l)).slice(-70).join('\n')); } catch (e) { console.log('adb: ' + e.message.slice(0, 300)); } }
+  console.log(fail ? `فشل ${fail}` : 'كل الفحوص نجحت'); process.exit(fail ? 1 : 0); });
