@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.res.Configuration;
 import android.database.Cursor;
@@ -15,6 +16,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
+import android.os.SystemClock;
 import android.print.PrintAttributes;
 import android.print.PrintManager;
 import android.provider.OpenableColumns;
@@ -34,6 +36,8 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
+import org.json.JSONObject;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -43,7 +47,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 
-/** غلاف الأندرويد: يعرض الواجهة من داخل التطبيق ويوفر لها الملفات والطباعة وعرض PDF. لا يستخدم الإنترنت. */
+/** غلاف الأندرويد: يعرض الواجهة من داخل التطبيق ويوفر لها الملفات والطباعة وعرض PDF. الإنترنت للتحديث فقط (Updater). */
 public class MainActivity extends Activity {
     private static final String HOST = "app.shadowoffice.local", HOME = "https://" + HOST + "/index.html";
     private static final int PICK = 1, SAVE = 2;
@@ -56,6 +60,11 @@ public class MainActivity extends Activity {
     private final Object pdfLock = new Object();
     private PdfRenderer pdf;
     private String pdfId;
+    private Lock lock;
+    private Speech speech;
+    private Updater updater;
+    private long left;
+    private volatile long pickAt = -99999;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -63,6 +72,10 @@ public class MainActivity extends Activity {
         web = new WebView(this);
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
+        lock = new Lock(this, root, web);
+        updater = new Updater(getApplicationContext());
+        speech = new Speech(getApplicationContext(), (id, ok) -> js("speechEvent(" + JSONObject.quote(id) + "," + ok + ")"));
+        secure();
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
             root.setOnApplyWindowInsetsListener((v, in) -> {
@@ -98,13 +111,30 @@ public class MainActivity extends Activity {
                 boolean image = accept.length > 0 && accept[0].startsWith("image/");
                 Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(image ? "image/*" : "*/*");
                 i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
-                try { startActivityForResult(i, PICK); } catch (Exception e) { chooser = null; return false; }
+                try { pickAt = SystemClock.elapsedRealtime(); startActivityForResult(i, PICK); } catch (Exception e) { chooser = null; return false; }
                 return true;
             }
         });
+        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0 && getIntent().getStringExtra("updateBase") != null) updater.testBase(getIntent().getStringExtra("updateBase"));
         receive(getIntent());
+        lock.lock();
         paintBars(night());
         web.loadUrl(HOME);
+    }
+
+    private void js(String code) { runOnUiThread(() -> { if (!isDestroyed()) web.evaluateJavascript(code, null); }); }
+    private void reply(String job, Object v) { js("nativeDone(" + JSONObject.quote(job) + "," + (v instanceof String ? JSONObject.quote((String) v) : v) + ")"); }
+
+    /** مع القفل: منع التصوير وإخفاء المحتوى من شاشة التطبيقات الأخيرة */
+    private void secure() {
+        if (lock.on()) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE); else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    }
+
+    @Override protected void onStop() { super.onStop(); left = SystemClock.elapsedRealtime(); }
+    @Override protected void onStart() {
+        super.onStart();
+        // مهلة قصيرة عند الرجوع من اختيار ملف أو حفظه، وإلا يُقفل فوراً
+        if (left > 0 && (left - pickAt > 5000 || SystemClock.elapsedRealtime() - left > 180000)) lock.lock();
     }
 
     private boolean night() { return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES; }
@@ -143,13 +173,14 @@ public class MainActivity extends Activity {
         path = path.substring(1);
         try {
             if (path.equals("incoming")) return res(200, "application/octet-stream", new FileInputStream(new File(getCacheDir(), "incoming.bin")));
+            if (path.startsWith("pdffile/")) return res(200, "application/pdf", new FileInputStream(pdfFile(path.substring(8))));
             if (path.startsWith("pdf/")) {
                 String[] p = path.split("/");
                 String w = u.getQueryParameter("w");
                 byte[] b = page(p[1], Integer.parseInt(p[2]), w == null ? 1000 : Integer.parseInt(w));
                 return b == null ? none : res(200, "image/jpeg", new ByteArrayInputStream(b));
             }
-            String m = path.endsWith(".html") ? "text/html" : path.endsWith(".js") ? "text/javascript" : path.endsWith(".css") ? "text/css" : path.endsWith(".png") ? "image/png" : "application/octet-stream";
+            String m = path.endsWith(".html") ? "text/html" : path.endsWith(".js") ? "text/javascript" : path.endsWith(".css") ? "text/css" : path.endsWith(".png") ? "image/png" : path.endsWith(".jpg") ? "image/jpeg" : "application/octet-stream";
             return res(200, m, getAssets().open("www/" + path));
         } catch (Exception e) { return none; }
     }
@@ -250,6 +281,7 @@ public class MainActivity extends Activity {
 
     @SuppressWarnings("deprecation")
     @Override public void onBackPressed() {
+        if (lock.showing()) { if (lock.back()) moveTaskToBack(true); return; }
         web.evaluateJavascript("window.appBack?appBack():false", v -> { if (!"true".equals(v)) moveTaskToBack(true); });
     }
 
@@ -258,7 +290,7 @@ public class MainActivity extends Activity {
         web.evaluateJavascript("window.appTheme&&appTheme()", null);
     }
 
-    @Override protected void onDestroy() { closePdf(); root.removeAllViews(); web.destroy(); super.onDestroy(); }
+    @Override protected void onDestroy() { closePdf(); speech.close(); root.removeAllViews(); web.destroy(); super.onDestroy(); }
 
     private static String safe(String n) { n = n.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", " ").trim(); return n.isEmpty() ? "file" : n; }
 
@@ -275,6 +307,7 @@ public class MainActivity extends Activity {
             byte[] b = Base64.decode(data, Base64.DEFAULT);
             runOnUiThread(() -> {
                 pending = b;
+                pickAt = SystemClock.elapsedRealtime();
                 try { startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime).putExtra(Intent.EXTRA_TITLE, safe(name)), SAVE); }
                 catch (Exception e) { pending = null; say("لا يوجد مدير ملفات على هذا الجهاز"); }
             });
@@ -291,17 +324,20 @@ public class MainActivity extends Activity {
                 Uri u = new Uri.Builder().scheme("content").authority(getPackageName() + ".share").appendPath(f.getName()).build();
                 Intent i = new Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 i.setClipData(ClipData.newRawUri(name, u));
-                runOnUiThread(() -> startActivity(Intent.createChooser(i, name).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)));
+                runOnUiThread(() -> { pickAt = SystemClock.elapsedRealtime(); startActivity(Intent.createChooser(i, name).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); });
             } catch (Exception e) { say("تعذّرت المشاركة"); }
         }
 
-        @JavascriptInterface public void printHtml(String title, String html) {
+        @JavascriptInterface public void printHtml(String title, String html, boolean wide) {
             runOnUiThread(() -> {
                 printer = new WebView(MainActivity.this);
                 printer.setWebViewClient(new WebViewClient() {
                     @Override public void onPageFinished(WebView v, String url) {
+                        pickAt = SystemClock.elapsedRealtime();
+                        PrintAttributes.Builder at = new PrintAttributes.Builder().setMediaSize(wide ? PrintAttributes.MediaSize.ISO_A4.asLandscape() : PrintAttributes.MediaSize.ISO_A4);
+                        if (wide) at.setMinMargins(PrintAttributes.Margins.NO_MARGINS);
                         PrintManager pm = (PrintManager) getSystemService(Context.PRINT_SERVICE);
-                        try { pm.print(title, v.createPrintDocumentAdapter(title), new PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build()); }
+                        try { pm.print(title, v.createPrintDocumentAdapter(title), at.build()); }
                         catch (Exception e) { say("الطباعة غير متاحة على هذا الجهاز"); }
                     }
                 });
@@ -309,6 +345,38 @@ public class MainActivity extends Activity {
             });
         }
 
+        @JavascriptInterface public String version() { try { return "1.0." + Updater.code(getPackageManager().getPackageInfo(getPackageName(), 0)); } catch (Exception e) { return "1.0"; } }
+
+        @JavascriptInterface public void updateCheck(String job) { new Thread(() -> reply(job, updater.check())).start(); }
+        @JavascriptInterface public void updateInstall(String job) { new Thread(() -> { pickAt = SystemClock.elapsedRealtime(); reply(job, updater.install(p -> { pickAt = SystemClock.elapsedRealtime(); js("window.updateProgress&&updateProgress(" + p + ")"); })); }).start(); }
+
+        @JavascriptInterface public boolean lockOn() { return lock.on(); }
+        @JavascriptInterface public boolean canBio() { return lock.canBio(); }
+        @JavascriptInterface public boolean bioOn() { return lock.bio(); }
+        @JavascriptInterface public void setBio(boolean v) { lock.bio(v); }
+        @JavascriptInterface public void lockSet(String job) { runOnUiThread(() -> lock.set(ok -> { secure(); reply(job, ok); })); }
+        @JavascriptInterface public void lockRemove(String job) { runOnUiThread(() -> lock.remove(ok -> { secure(); reply(job, ok); })); }
+
+        @JavascriptInterface public void speak(String id, String text, String lang, float rate) { runOnUiThread(() -> speech.speak(id, text, lang, rate)); }
+        @JavascriptInterface public void hush() { runOnUiThread(() -> speech.stop()); }
+
+        /** ملء الشاشة بالعرض أثناء تقديم الشرائح */
+        @SuppressWarnings("deprecation")
+        @JavascriptInterface public void present(boolean on) {
+            runOnUiThread(() -> {
+                setRequestedOrientation(on ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                keepOn(on);
+                if (Build.VERSION.SDK_INT >= 30) {
+                    WindowInsetsController c = getWindow().getInsetsController();
+                    if (c == null) return;
+                    c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    if (on) c.hide(WindowInsets.Type.systemBars()); else c.show(WindowInsets.Type.systemBars());
+                } else if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN); else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            });
+        }
+
+        @JavascriptInterface public void pdfMake(String job, String out, String parts) { new Thread(() -> reply(job, PdfTools.make(getApplicationContext(), MainActivity.this::pdfFile, out, parts))).start(); }
+        @JavascriptInterface public void pdfText(String job, String id, int page) { new Thread(() -> reply(job, PdfTools.text(getApplicationContext(), pdfFile(id), page))).start(); }
         @JavascriptInterface public int pdfOpen(String id) { return openPdf(id); }
         @JavascriptInterface public void pdfBegin(String id) { closePdf(); pdfFile(id).delete(); }
         @JavascriptInterface public void pdfChunk(String id, String data) {

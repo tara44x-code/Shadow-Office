@@ -4,6 +4,8 @@ import { settings as S, getMeta, list } from './db.js';
 import { openHome, create, importFile, restoreText } from './home.js';
 import { openWriter } from './writer.js';
 import { openSheet } from './sheets.js';
+import { openSlides } from './slides.js';
+import { autoUpdate } from './about.js';
 import { openReader } from './reader.js';
 import { GUIDE } from './templates.js';
 
@@ -15,7 +17,7 @@ export function applyTheme() {
 mq.addEventListener('change', applyTheme); window.appTheme = applyTheme;
 
 const app = $('#app'); let view = null, stack = [], moving = Promise.resolve();
-const OPEN = { doc: openWriter, sheet: openSheet, read: openReader };
+const OPEN = { doc: openWriter, sheet: openSheet, slide: openSlides, read: openReader };
 const show = v => moving = moving.then(async () => {
   while (layers.length) layers[layers.length - 1]();
   await view?.leave(); view = null;
@@ -28,12 +30,12 @@ export const nav = { go(s, id) { stack.push({ s, id }); return show({ s, id }); 
 // زر الرجوع في الأندرويد
 window.appBack = () => { if (layers.length) { layers[layers.length - 1](); return true; } if (stack.length) { nav.back(); return true; } return false; };
 // ملف مفتوح من تطبيق آخر
-window.appIncoming = async () => { const n = Native?.incomingName(); if (!n) return; try { const r = await fetch('incoming?' + Date.now()), b = await r.blob(); const m = await importFile(new File([b], n)); stack = []; await nav.go(m.type === 'sheet' ? 'sheet' : m.type === 'pdf' ? 'read' : 'doc', m.id); } catch (e) { toast(e.message); } };
+window.appIncoming = async () => { const n = Native?.incomingName(); if (!n) return; try { const r = await fetch('incoming?' + Date.now()), b = await r.blob(); const m = await importFile(new File([b], n)); stack = []; await nav.go(m.type === 'pdf' ? 'read' : m.type, m.id); } catch (e) { toast(e.message); } };
 window.shadow = { create, nav, list, importFile, restoreText, settings: S };
 
 (async () => {
   applyTheme(); navigator.storage?.persist?.().catch(() => {});
   let first = false; try { first = !localStorage.getItem('seen'); localStorage.setItem('seen', '1'); } catch { /* التخزين غير متاح */ }
   try { if (first && !(await list()).length) await create('doc', 'دليل Shadow Office', { html: GUIDE, dir: 'rtl' }); } catch (e) { toast('التخزين غير متاح على هذا الجهاز'); }
-  await show(); window.appReady = true; window.appIncoming();
+  await show(); window.appReady = true; window.appIncoming(); setTimeout(autoUpdate, 4000);
 })();

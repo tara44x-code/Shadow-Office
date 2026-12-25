@@ -3,3 +3,6 @@ tests/out/
 build/
 local.properties
 .idea/
+tests/apk/
+*.p12
+*.jks

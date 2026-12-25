@@ -11,12 +11,16 @@ android {
         versionName '1.0'
     }
     signingConfigs {
-        // مفتاح تجريبي ثابت حتى يقبل الجهاز تحديث النسخة فوق القديمة. للنشر في المتجر أنشئ مفتاحاً خاصاً ولا ترفعه
+        // مفتاح تجريبي معلن، لا يصلح للنشر
         testing { storeFile file('testing.keystore'); storePassword 'android'; keyAlias 'testing'; keyPassword 'android' }
+        // المفتاح الخاص يأتي من GitHub Secrets ولا يُحفظ في المستودع
+        if (System.getenv('KEY_FILE')) owner { storeFile file(System.getenv('KEY_FILE')); storePassword System.getenv('KEY_PASS'); keyAlias 'shadow'; keyPassword System.getenv('KEY_PASS') }
     }
     buildTypes {
-        debug { signingConfig signingConfigs.testing }
-        release { signingConfig signingConfigs.testing; minifyEnabled false }
+        debug { signingConfig signingConfigs.testing; minifyEnabled true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro' }
+        release { signingConfig(signingConfigs.findByName('owner') ?: signingConfigs.testing); minifyEnabled true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro' }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
+
+dependencies { implementation 'com.tom-roush:pdfbox-android:2.0.27.0' }

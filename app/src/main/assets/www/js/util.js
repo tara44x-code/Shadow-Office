@@ -66,6 +66,16 @@ const P = {
   down: '<path d="M12 4v14M7 13l5 5 5-5"/>',
   sort: '<path d="M7 5v14M4 16l3 3 3-3M13 7h7M13 12h5M13 17h3"/>',
   info: '<circle cx="12" cy="12" r="8.500"/><path d="M12 11v5.500M12 7.500v.5"/>',
+  slide: '<rect x="3.5" y="5" width="17" height="11.500" rx="1.500"/><path d="M12 16.500V20M8.500 20h7M7.500 9h6M7.500 12h9"/>',
+  play: '<path d="M7 4.500v15l12.500-7.500z" fill="currentColor"/>',
+  rect: '<rect x="4" y="6.500" width="16" height="11" rx="1.500" fill="currentColor"/>',
+  front: '<rect x="9" y="4" width="11" height="11" rx="1.500" fill="currentColor"/><path d="M6.500 9H4.500v11h11v-2"/>',
+  up: '<path d="M12 20V6M7 11l5-5 5 5"/>',
+  lock: '<rect x="5" y="10.500" width="14" height="9.500" rx="2"/><path d="M8 10.500V8a4 4 0 0 1 8 0v2.500"/>',
+  merge: '<path d="M5 4v4c0 4 7 3 7 8v4M19 4v4c0 4-7 3-7 8M8.500 17l3.500 3.500 3.500-3.500"/>',
+  cut: '<circle cx="7" cy="6.500" r="2.500"/><circle cx="7" cy="17.500" r="2.500"/><path d="M9 8l11 9M9 16l11-9"/>',
+  voice: '<path d="M4 9.500v5h3.500l5 4v-13l-5 4zM15.500 9a4 4 0 0 1 0 6M18 6.500a7.500 7.500 0 0 1 0 11"/>',
+  code: '<path d="m8 7-5 5 5 5M16 7l5 5-5 5M13.500 5l-3 14"/>',
   clean: '<path d="M6 5h12M12 5l-2 9M5 20 19 9"/>',
 };
 export const icon = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${P[n] || ''}</svg>`;
@@ -135,13 +145,13 @@ export function exportFile(name, mime, data, share) {
   const a = h('a', { href: URL.createObjectURL(new Blob([bytes], { type: mime })), download: name });
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
-export function printHtml(title, dir, body) {
+export function printHtml(title, dir, body, wide) {
   const html = `<!doctype html><html dir="${dir}" lang="ar"><meta charset="utf-8"><title>${esc(title)}</title><style>
 @page{size:A4;margin:18mm}body{font:12pt/1.75 sans-serif;color:#111;margin:0;overflow-wrap:anywhere}
 h1{font-size:22pt;line-height:1.35}h2{font-size:16pt}h3{font-size:13pt}h1,h2,h3{margin:.8em 0 .3em;break-after:avoid}p{margin:0 0 .6em}
 table{border-collapse:collapse;width:100%;margin:.6em 0}td,th{border:1px solid #999;padding:4px 7px;vertical-align:top}tr{break-inside:avoid}
 img{max-width:100%;height:auto}blockquote{margin:.6em 0;padding-inline-start:1em;border-inline-start:3px solid #999}</style><body>${body}</body></html>`;
-  if (Native) return Native.printHtml(safeName(title), html);
+  if (Native) return Native.printHtml(safeName(title), html, !!wide);
   const f = h('iframe', { style: 'position:fixed;width:0;height:0;border:0', srcdoc: html });
   f.onload = () => { f.contentWindow.print(); setTimeout(() => f.remove(), 60000); };
   document.body.append(f);

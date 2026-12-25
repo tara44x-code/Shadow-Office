@@ -7,7 +7,7 @@ concurrency: { group: build, cancel-in-progress: true }
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy: { fail-fast: false, matrix: { api: [33, 34, 35] } }
     env: { BUILD_NO: "${{ github.run_number }}" }
     steps:
@@ -17,8 +17,24 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: gradle/actions/setup-gradle@v4
+      # المفتاح الخاص، إذا أضافه صاحب المستودع باسم SIGNING_KEY وبصيغة: كلمة السر ثم : ثم الملف بصيغة base64
+      - name: Signing key
+        env: { SIGNING_KEY: "${{ secrets.SIGNING_KEY }}" }
+        run: |
+          if [ -n "$SIGNING_KEY" ]; then
+            printf '%s' "${SIGNING_KEY#*:}" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/owner.p12"
+            echo "::add-mask::${SIGNING_KEY%%:*}"
+            echo "KEY_FILE=$RUNNER_TEMP/owner.p12" >> "$GITHUB_ENV"; echo "KEY_PASS=${SIGNING_KEY%%:*}" >> "$GITHUB_ENV"
+          fi
       - name: Build
-        run: ./gradlew --no-daemon assembleDebug assembleRelease lintRelease
+        run: |
+          O=app/build/outputs/apk; mkdir -p tests/apk
+          ./gradlew assembleDebug assembleRelease lintRelease
+          cp $O/debug/app-debug.apk tests/apk/debug.apk; cp $O/release/app-release.apk tests/apk/release.apk
+          BUILD_NO=$((BUILD_NO+1)) ./gradlew assembleDebug && cp $O/debug/app-debug.apk tests/apk/newer.apk
+          keytool -genkeypair -keystore /tmp/evil.p12 -storepass evilevil -alias e -keyalg RSA -validity 99 -dname CN=evil
+          $(ls -d $ANDROID_HOME/build-tools/3[4-9]* | sort -V | tail -1)/apksigner sign --ks /tmp/evil.p12 --ks-pass pass:evilevil --out tests/apk/evil.apk tests/apk/newer.apk
+          ls -la tests/apk
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -33,7 +49,7 @@ jobs:
           profile: pixel_6
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader -memory 4096 -noaudio -no-boot-anim -camera-back none
-          script: timeout -k 10 420 node tests/device.mjs
+          script: timeout -k 10 780 node tests/device.mjs
       - name: Screens
         if: always()
         run: |
@@ -45,7 +61,7 @@ jobs:
         with: { name: "device-test-${{ matrix.api }}", path: tests/out/device }
       - uses: actions/upload-artifact@v4
         if: matrix.api == 34
-        with: { name: tested-apk, path: app/build/outputs/apk/release/app-release.apk, retention-days: 1 }
+        with: { name: tested-apk, path: tests/apk/release.apk, retention-days: 1 }
   # لا يبدأ إلا إذا نجحت كل نسخ الأندرويد
   apk:
     needs: build
@@ -53,11 +69,13 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { name: tested-apk }
-      - run: mv app-release.apk Shadow-Office.apk
+      - run: mv release.apk Shadow-Office.apk
       - uses: actions/upload-artifact@v4
         with: { name: Shadow-Office-APK, path: Shadow-Office.apk }
       # النشر في Releases يبدأ بيد صاحب المستودع فقط: Actions ثم Build APK ثم Run workflow
       - name: Publish release
         if: github.event_name == 'workflow_dispatch'
-        env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", BUILD_NO: "${{ github.run_number }}" }
-        run: gh release create "v1.0.$BUILD_NO" Shadow-Office.apk --target "$GITHUB_SHA" --title "Shadow Office 1.0.$BUILD_NO" --notes "نزّل Shadow-Office.apk وافتحه على موبايلك. اجتاز فحص محاكي أندرويد 13 و14 و15."
+        env: { HAS_KEY: "${{ secrets.SIGNING_KEY != '' }}", GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", BUILD_NO: "${{ github.run_number }}" }
+        run: |
+          [ "$HAS_KEY" = true ] || { echo "::error::أضف المفتاح الخاص باسم SIGNING_KEY قبل النشر"; exit 1; }
+          gh release create "v1.0.$BUILD_NO" Shadow-Office.apk --target "$GITHUB_SHA" --title "Shadow Office 1.0.$BUILD_NO" --notes "نزّل Shadow-Office.apk وافتحه على موبايلك. اجتاز فحص محاكي أندرويد 13 و14 و15."

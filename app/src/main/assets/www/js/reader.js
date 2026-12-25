@@ -1,6 +1,8 @@
 // القارئ: صفحات، تقليب مثل الكتاب، فلاتر، فهرس، تكبير
 import { h, ib, icon, sheet, toast, Native, b64, $$, layers } from './util.js';
 import { settings as S, setS, getBody, put } from './db.js';
+import { call, ensurePdf } from './native.js';
+import { say, hush, split } from './speech.js';
 import { FILTERS, EFFECTS, filterOf, effectOf } from './filters.js';
 
 export async function openReader(meta, nav) {
@@ -23,19 +25,35 @@ export async function openReader(meta, nav) {
   const bmBtn = ib('mark2', 'علامة على الصفحة', () => mark());
   const top = h('header', { class: 'bar rd-top' }, ib('back', 'رجوع', () => nav.back()), h('h1', {}, meta.name), bmBtn, ib('list', 'الفهرس والعلامات', () => toc()));
   const bottom = h('footer', { class: 'rd-bot' }, h('div', { class: 'rd-seek' }, range, label),
-    h('div', { class: 'rd-tools' }, tool('filter', 'الفلاتر', filtersUi), tool('page', 'التقليب', effectsUi), isPdf ? tool('dir', 'الاتجاه', flipDir) : tool('text', 'الخط', fontUi), tool('auto', 'تلقائي', autoTurn)));
+    h('div', { class: 'rd-tools' }, tool('filter', 'الفلاتر', filtersUi), tool('page', 'التقليب', effectsUi), isPdf ? tool('dir', 'الاتجاه', flipDir) : tool('text', 'الخط', fontUi), tool('auto', 'تلقائي', autoTurn), tool('voice', 'صوت', voice)));
   const root = h('main', { class: 'reader' }, stage, top, bottom);
   function tool(i, t, fn) { return h('button', { type: 'button', onclick: fn, html: icon(i) + `<span>${t}</span>` }); }
+
+  // القراءة بصوت: تبدأ من الصفحة الحالية وتقلب الصفحات وحدها
+  const LEAF = 'p,h1,h2,h3,li,td,th,blockquote'; let reading = false, lit = -1;
+  const leaves = e => $$(LEAF, e.inner).filter(x => !x.querySelector(LEAF) && x.textContent.trim());
+  const glow = i => { lit = i; if (isPdf) return; for (const e of [A, B]) leaves(e).forEach((x, k) => x.classList.toggle('lit', k === i)); };
+  const pageOf = x => { const o = A.inner.getBoundingClientRect(), b = x.getBoundingClientRect(), k = o.width / parseFloat(A.inner.style.width) || 1; return Math.max(0, Math.round((rtl ? o.right - b.right : b.left - o.left) / k / A.step - .3)); };
+  const settle = async () => { while (busy || T) await new Promise(r => setTimeout(r, 60)); };
+  const quiet = () => { reading = false; hush(); glow(-1); voiceBtn().classList.remove('on'); };
+  const voiceBtn = () => bottom.querySelector('.rd-tools').lastChild;
+  async function voice() {
+    if (reading) { quiet(); return toast('توقفت القراءة'); }
+    const close = sheet('القراءة بصوت', h('p', { class: 'hint' }, 'يقرأ من الصفحة الحالية ويقلب وحده. الصوت يأتي من جهازك.'), h('div', { class: 'chips wrap' }, [[.75, 'بطيء'], [1, 'عادي'], [1.25, 'أسرع'], [1.5, 'سريع']].map(([v, t]) => h('button', { type: 'button', class: 'chip' + ((S.rate || 1) === v ? ' on' : ''), onclick: e => { setS({ rate: v }); $$('.on', e.currentTarget.parentNode).forEach(x => x.classList.remove('on')); e.currentTarget.classList.add('on'); } }, t))), h('button', { class: 'btn primary', type: 'button', onclick: () => { close(); read(); } }, 'ابدأ القراءة'));
+  }
+  async function read() {
+    reading = true; voiceBtn().classList.add('on'); let failed = false, any = false; const live = () => reading && !dead;
+    const speak = async t => { for (const s of split(t)) { if (!live()) return; const r = await say(s); if (r === 0) { failed = true; return; } any = true; } };
+    const to = async p => { await settle(); if (live() && p > page) p === page + 1 ? go(1) : jump(p); await settle(); };
+    if (isPdf) { for (let p = page; live() && p < count && !failed; p++) { await to(p); const t = await call('pdfText', meta.id, p); if (t) await speak(t); if (page !== p && live()) p = page - 1; } }
+    else { const L = leaves(A).length; let i = leaves(A).findIndex(x => pageOf(x) >= page); if (i < 0) i = 0; for (; live() && i < L && !failed; i++) { const x = leaves(A)[i]; await to(pageOf(x)); if (!live()) return; glow(i); await speak(x.textContent); } }
+    if (!live()) return; quiet(); toast(failed ? 'صوت هذه اللغة غير متوفر. ثبّته من إعدادات «تحويل النص إلى كلام» في جهازك' : any ? 'انتهت القراءة' : 'لا يوجد نص يمكن قراءته. قد تكون الصفحات صوراً');
+  }
 
   async function init() {
     if (isPdf) {
       if (!Native) { stage.replaceChildren(h('div', { class: 'empty' }, h('p', {}, 'عرض ملفات PDF يعمل داخل تطبيق الأندرويد فقط.'))); bottom.remove(); return; }
-      const id = meta.id; let n = Native.pdfOpen(id);
-      if (n < 1) {
-        const u = new Uint8Array(await body.arrayBuffer()); Native.pdfBegin(id);
-        for (let i = 0; i < u.length; i += 786432) { Native.pdfChunk(id, b64(u.subarray(i, i + 786432))); await 0; }
-        n = Native.pdfOpen(id);
-      }
+      const n = await ensurePdf(meta.id, body);
       if (n < 1) { stage.replaceChildren(h('div', { class: 'empty' }, h('p', {}, 'تعذّر فتح الملف. قد يكون تالفاً أو محمياً بكلمة سر.'))); bottom.remove(); return; }
       count = n;
     }
@@ -194,6 +212,6 @@ export async function openReader(meta, nav) {
   let rw = innerWidth; const onRes = () => { if (dead || (Math.abs(innerWidth - rw) < 2 && isPdf && H === stage.clientHeight)) return; rw = innerWidth; if (T) return; layout(true); applyFilter(); };
   return {
     root, async mounted() { addEventListener('keydown', key); addEventListener('resize', onRes); Native?.keepOn(true); await init(); applyFilter(); },
-    leave() { dead = true; clearInterval(autoT); clearTimeout(tapT); removeEventListener('keydown', key); removeEventListener('resize', onRes); Native?.keepOn(false); audio?.close(); if (isPdf && Native) Native.pdfClose(); },
+    leave() { dead = true; if (reading) { reading = false; hush(); } clearInterval(autoT); clearTimeout(tapT); removeEventListener('keydown', key); removeEventListener('resize', onRes); Native?.keepOn(false); audio?.close(); if (isPdf && Native) Native.pdfClose(); },
   };
 }
