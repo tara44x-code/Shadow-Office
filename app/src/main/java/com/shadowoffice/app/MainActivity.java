@@ -64,7 +64,7 @@ public class MainActivity extends Activity {
     private volatile String incomingName;
     private WebView printer;
     private final Object pdfLock = new Object();
-    private PdfRenderer pdf;
+    private volatile PdfRenderer pdf;
     private String pdfId;
     private Library lib;
     private final Map<String, String> links = new ConcurrentHashMap<>();
@@ -227,6 +227,12 @@ public class MainActivity extends Activity {
         synchronized (pdfLock) { if (pdf != null) try { pdf.close(); } catch (Exception ignored) { } pdf = null; pdfId = null; }
     }
 
+    /** إغلاق بلا انتظار: الرسم قد يكون جارياً، وانتظاره يجمّد الشاشة عند الخروج من الكتاب */
+    private void closeLater() {
+        final PdfRenderer old = pdf;
+        new Thread(() -> { synchronized (pdfLock) { if (old != null && pdf == old) closePdf(); } PdfTools.closeText(); }).start();
+    }
+
     private int openPdf(String id) {
         synchronized (pdfLock) {
             if (pdf != null && id.equals(pdfId)) return pdf.getPageCount();
@@ -377,7 +383,7 @@ public class MainActivity extends Activity {
         web.evaluateJavascript("window.appTheme&&appTheme()", null);
     }
 
-    @Override protected void onDestroy() { closePdf(); nar.cmd("stop"); nar.host = null; AudioExport.cancel = true; root.removeAllViews(); web.destroy(); super.onDestroy(); }
+    @Override protected void onDestroy() { closeLater(); nar.cmd("stop"); nar.host = null; AudioExport.cancel = true; root.removeAllViews(); web.destroy(); super.onDestroy(); }
 
     private static String safe(String n) { n = n.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", " ").trim(); return n.isEmpty() ? "file" : n; }
 
@@ -526,7 +532,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void pdfChunk(String id, String data) {
             try (OutputStream o = new FileOutputStream(pdfFile(id), true)) { o.write(Base64.decode(data, Base64.DEFAULT)); } catch (IOException e) { say(T.r("المساحة ممتلئة")); }
         }
-        @JavascriptInterface public void pdfClose() { closePdf(); new Thread(PdfTools::closeText).start(); }
+        @JavascriptInterface public void pdfClose() { closeLater(); }
         /** ملف PDF يُقرأ من مكانه */
         @JavascriptInterface public void pdfLink(String id, String src) { if (!src.equals(links.put(id, src))) synchronized (pdfLock) { if (id.equals(pdfId)) closePdf(); } }
 
