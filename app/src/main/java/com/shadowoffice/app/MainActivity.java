@@ -412,6 +412,7 @@ public class MainActivity extends Activity {
 
     /** الدوال المتاحة للواجهة */
     public class Bridge {
+        @JavascriptInterface public boolean locked() { return lock.showing(); }
         @JavascriptInterface public String lang() { return getResources().getConfiguration().getLocales().get(0).getLanguage(); }
         @JavascriptInterface public void setLang(String l) { T.set(getApplicationContext(), l); }
         @JavascriptInterface public boolean isDark() { return night(); }
