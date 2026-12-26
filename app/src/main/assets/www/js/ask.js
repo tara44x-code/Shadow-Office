@@ -1,5 +1,6 @@
 // اطلب من كلود: يكتب المستخدم طلبه، ينتقل إلى تطبيق كلود باشتراكه، ثم يرجع الجواب بالنسخ ويتحول إلى ملف
 import { tr, raw, en } from './i18n.js';
+import { robot } from './art.js';
 import { h, ib, icon, sheet, toast, esc, clean, layers, Native } from './util.js';
 import { settings as S, setS, getBody, put } from './db.js';
 import { LAYOUTS, THEMES, newDeck } from './slides.js';
@@ -105,7 +106,7 @@ export function askUi(file) {
   if (!file) { draw(); past(); } setTimeout(() => ta.focus(), 60);
 }
 export function askCard() {
-  const p = S.ask; if (!p || Date.now() - p.t > 864e5) return h('button', { type: 'button', class: 'askbar', onclick: () => askUi() }, h('i', { html: icon('spark') }), h('span', {}, h('b', {}, 'اطلب من كلود'), h('small', {}, 'اكتب ما تريد، ويرجع لك ملفاً جاهزاً')));
+  const p = S.ask; if (!p || Date.now() - p.t > 864e5) return h('button', { type: 'button', class: 'askbar', onclick: () => askUi() }, h('i', { html: icon('spark') }), h('span', {}, h('b', {}, 'اطلب من كلود'), h('small', {}, 'اكتب ما تريد، ويرجع لك ملفاً جاهزاً')), h('i', { class: 'robot', html: robot() }));
   return h('section', { class: 'askwait' }, h('b', {}, 'بانتظار جواب كلود'), h('p', { class: 'clip2' }, raw(p.want)), h('p', { class: 'hint' }, 'انسخ الجواب من كلود وارجع إلى هنا.'), h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: () => take(true) }, 'لصق الجواب'), h('button', { class: 'btn', type: 'button', onclick: () => { Native ? Native.copy(p.text) : navigator.clipboard?.writeText(p.text); toast('نُسخ الطلب'); } }, 'نسخ الطلب'), h('button', { class: 'btn', type: 'button', onclick: () => { setS({ ask: null }); refresh(); } }, 'إلغاء')));
 }
 const mark = t => t.length + ':' + [...t.slice(0, 400), ...t.slice(-400)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 7);

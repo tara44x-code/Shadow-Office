@@ -79,17 +79,17 @@ final class Lock {
         LinearLayout box = new LinearLayout(act);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER);
-        box.setBackgroundColor(Color.parseColor("#171916"));
+        box.setBackgroundColor(Color.parseColor("#07050F"));
         box.setClickable(true);
         box.setFilterTouchesWhenObscured(true);
         ImageView ic = new ImageView(act);
         ic.setImageResource(R.mipmap.ic_launcher);
         boolean small = act.getResources().getConfiguration().screenHeightDp < 560;
         if (!small) box.addView(ic, new LinearLayout.LayoutParams(dp(72), dp(72)));
-        title = text(18, "#ECEEE6");
+        title = text(18, "#F4F1FF");
         title.setPadding(dp(24), dp(small ? 4 : 18), dp(24), dp(4));
         box.addView(title);
-        dots = text(26, "#DFEE4E");
+        dots = text(26, "#FFC857");
         dots.setMinHeight(dp(44));
         dots.setLetterSpacing(.25f);
         box.addView(dots);
@@ -102,10 +102,10 @@ final class Lock {
             b.setText(k);
             b.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 26);
             boolean go = k.equals("✓");
-            b.setTextColor(Color.parseColor(go ? "#171916" : "#ECEEE6"));
+            b.setTextColor(Color.parseColor(go ? "#07050F" : "#F4F1FF"));
             GradientDrawable s = new GradientDrawable();
             s.setCornerRadius(dp(22));
-            s.setColor(Color.parseColor(go ? "#DFEE4E" : "#2A2D27"));
+            s.setColor(Color.parseColor(go ? "#FFC857" : "#221A3E"));
             b.setBackground(s);
             b.setFilterTouchesWhenObscured(true);
             b.setContentDescription(go ? T.r("تم") : k.equals("⌫") ? T.r("مسح") : k);
@@ -134,7 +134,7 @@ final class Lock {
     }
 
     private void link(LinearLayout box, String s, View.OnClickListener l) {
-        TextView t = text(16, "#CFAE74");
+        TextView t = text(16, "#B08CFF");
         t.setText(s);
         t.setPadding(dp(24), dp(14), dp(24), dp(14));
         t.setOnClickListener(l);

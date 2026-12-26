@@ -621,6 +621,7 @@ export const EN = {
   "ترتيب الكلام في الكوميكس": "Comic reading order",
   "يبحث عن الكلام في الصفحة…": "Looking for text on the page…",
   "قراءة الكوميكس بصوت تعمل داخل تطبيق الأندرويد فقط": "Reading comics aloud only works inside the Android app",
+  "ابدأ بإنشاء ملف جديد أو افتح ملفاً من جهازك": "Create a new file or open one from your device",
   "*0 ✓": "*0 ✓",
   "اللغة": "Language",
 };

@@ -168,7 +168,7 @@ public class MainActivity extends Activity {
 
     @SuppressWarnings("deprecation")
     private void paintBars(boolean dark) {
-        int c = Color.parseColor(dark ? "#141513" : "#F1F2EE");
+        int c = Color.parseColor(dark ? "#07050F" : "#F4F1FD");
         root.setBackgroundColor(c);
         web.setBackgroundColor(c);
         getWindow().setStatusBarColor(c);

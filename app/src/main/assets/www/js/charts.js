@@ -22,7 +22,7 @@ export const short = x => { const a = Math.abs(x); return a >= 1e9 ? +(x / 1e9).
 const cut = (t, n) => t.length > n ? t.slice(0, n - 1) + '…' : t;
 
 export function chartSvg(spec, d, o) {
-  const { w = 640, h = 400, dark = false } = o || {}, P = PAL[+dark], ink = dark ? '#eceee6' : '#1c1d1a', dim = dark ? '#a3a79b' : '#5f6259', grid = dark ? '#34372f' : '#e3e5dd', bg = dark ? '#1f211d' : '#ffffff', n = d.cats.length, k = d.series.length, T = [];
+  const { w = 640, h = 400, dark = false } = o || {}, P = PAL[+dark], ink = dark ? '#f4f1ff' : '#1a1430', dim = dark ? '#aaa2c8' : '#625a7d', grid = dark ? '#2f2849' : '#e4dff2', bg = dark ? '#130f22' : '#ffffff', n = d.cats.length, k = d.series.length, T = [];
   const txt = (x, y, t, a = 'middle', s = 13, c = dim, b = 400) => T.push(`<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${a}" font-size="${s}" fill="${c}" font-weight="${b}">${esc(t)}</text>`), E = [];
   let top = 16; if (spec.title) { txt(w / 2, 28, cut(spec.title, Math.floor(w / 10)), 'middle', 18, ink, 700); top = 48; }
   if (!n || !k) { txt(w / 2, h / 2, tr('لا توجد أرقام في النطاق المحدد'), 'middle', 15); }
