@@ -69,7 +69,7 @@ export async function openReader(meta, nav) {
   }
   function hear(e) {
     if (dead) return;
-    if (e.type === 'at') { at = e; meta.say = { b: e.b, s: e.s }; if (Date.now() - says > 4000) { says = Date.now(); put(meta); } if (!document.hidden) { follow(); say(e); } }
+    if (e.type === 'at') { if (!at && isPdf) $$('.toast').forEach(x => x.remove()); at = e; meta.say = { b: e.b, s: e.s }; if (Date.now() - says > 4000) { says = Date.now(); put(meta); } if (!document.hidden) { follow(); say(e); } }
     if (e.type === 'word' && !document.hidden) say(e, true);
     if (e.type === 'state') { player.hidden = !e.active; root.classList.toggle('talking', e.active); pb.innerHTML = icon(e.playing ? 'pause' : 'play'); pb.title = tr(e.playing ? 'إيقاف مؤقت' : 'تشغيل'); pb.setAttribute('aria-label', pb.title); voiceBtn()?.classList.toggle('on', e.active); Native?.keepOn(!e.playing); Native?.volKeys?.(!e.active && isPdf && !!S.vol); if (!e.active) { glow(-1); unsay(); seenP = -1; } put(meta); }
     if (e.type === 'end') { delete meta.say; put(meta); toast('انتهت القراءة'); if (meta.lib) following(); }

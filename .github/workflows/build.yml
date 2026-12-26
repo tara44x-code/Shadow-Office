@@ -7,7 +7,7 @@ concurrency: { group: build, cancel-in-progress: true }
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy: { fail-fast: false, matrix: { api: [33, 34, 35] } }
     env: { BUILD_NO: "${{ github.run_number }}" }
     steps:
@@ -62,7 +62,7 @@ jobs:
           profile: pixel_6
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader -memory 4096 -partition-size 8192 -noaudio -no-boot-anim -camera-back none
-          script: timeout -k 10 1500 node tests/device.mjs
+          script: timeout -k 10 1200 node tests/device.mjs; r=$?; if [ $r = 3 ]; then echo 'إعادة بعد تجمد المحاكي'; timeout -k 10 1200 node tests/device.mjs; else exit $r; fi
       - name: Screens
         if: always()
         run: |
