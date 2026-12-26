@@ -81,7 +81,12 @@ final class PdfTools {
             s.setSortByPosition(false);
             s.setStartPage(page + 1);
             s.setEndPage(page + 1);
-            return s.getText(cur);
+            String t = s.getText(cur);
+            if (!rtl(t)) return t;
+            // العربية من مواقع الحروف، لأن ترتيبها داخل الملف كثيراً ما يكون مقلوباً
+            StringBuilder b = new StringBuilder();
+            for (Word w : words(page)) b.append(w.t).append(' ');
+            return java.text.Normalizer.normalize(b, java.text.Normalizer.Form.NFKC);
         } catch (Exception | OutOfMemoryError e) { closeText(); return ""; }
     }
     // ---- الكلمات ومواقعها، والبحث. الوحدة: عرض الصفحة المعروضة = 1000 ----
@@ -90,28 +95,57 @@ final class PdfTools {
         PDRectangle b = p.getCropBox();
         return p.getRotation() % 180 != 0 ? new float[]{b.getHeight(), b.getWidth()} : new float[]{b.getWidth(), b.getHeight()};
     }
+    /** كلمات الصفحة بمواقعها. الترتيب حسب الملف للاتيني (يحترم الأعمدة)، وحسب الموقع للعربي */
     private static List<Word> words(int page) throws IOException {
+        List<Word> o = words(page, false);
+        for (Word w : o) if (rtl(w)) return order(words(page, true));
+        return order(o);
+    }
+    private static List<Word> words(int page, boolean sort) throws IOException {
         final List<Word> o = new ArrayList<>();
         final float k = 1000f / shown(cur.getPage(page))[0];
         PDFTextStripper s = new PDFTextStripper() {
             @Override protected void writeString(String text, List<TextPosition> ps) {
-                float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+                List<TextPosition> w = new ArrayList<>();
                 for (TextPosition p : ps) {
-                    float h = Math.max(p.getHeightDir(), p.getFontSizeInPt() * .5f);
-                    x0 = Math.min(x0, p.getX()); x1 = Math.max(x1, p.getX() + p.getWidth());
-                    y0 = Math.min(y0, p.getY() - h * 1.15f); y1 = Math.max(y1, p.getY() + h * .3f);
+                    if (p.getUnicode() == null || p.getUnicode().trim().isEmpty()) { word(w, k, o); w.clear(); } else w.add(p);
                 }
-                if (ps.isEmpty() || text.trim().isEmpty()) return;
-                Word w = new Word();
-                w.x = x0 * k; w.y = y0 * k; w.w = (x1 - x0) * k; w.h = (y1 - y0) * k; w.t = text.trim();
-                o.add(w);
+                word(w, k, o);
             }
         };
-        s.setSortByPosition(true);
+        s.setSortByPosition(sort);
         s.setStartPage(page + 1);
         s.setEndPage(page + 1);
         s.getText(cur);
-        return order(o);
+        return o;
+    }
+    private static void word(List<TextPosition> ps, float k, List<Word> out) {
+        if (ps.isEmpty()) return;
+        float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+        boolean r = false;
+        for (TextPosition p : ps) {
+            float h = Math.max(p.getHeightDir(), p.getFontSizeInPt() * .5f);
+            x0 = Math.min(x0, p.getX()); x1 = Math.max(x1, p.getX() + p.getWidth());
+            y0 = Math.min(y0, p.getY() - h * 1.15f); y1 = Math.max(y1, p.getY() + h * .3f);
+            r |= rtl(p.getUnicode());
+        }
+        List<String> c = new ArrayList<>();
+        if (r) { // الحروف من اليمين. الحرف المركب مثل "لا" يبقى بترتيبه، والأرقام من اليسار
+            List<TextPosition> v = new ArrayList<>(ps);
+            java.util.Collections.sort(v, (a, b) -> Float.compare(b.getX(), a.getX()));
+            for (TextPosition p : v) c.add(p.getUnicode());
+            for (int a = 0; a < c.size(); a++) {
+                int b = a;
+                while (b < c.size() && !rtl(c.get(b)) && Character.isLetterOrDigit(c.get(b).charAt(0))) b++;
+                if (b - a > 1) java.util.Collections.reverse(c.subList(a, b));
+                a = Math.max(a, b - 1);
+            }
+        } else for (TextPosition p : ps) c.add(p.getUnicode());
+        StringBuilder t = new StringBuilder();
+        for (String x : c) t.append(x);
+        Word w = new Word();
+        w.x = x0 * k; w.y = y0 * k; w.w = (x1 - x0) * k; w.h = (y1 - y0) * k; w.t = t.toString().trim();
+        if (!w.t.isEmpty()) out.add(w);
     }
     /** ترتيب القراءة: السطر العربي من اليمين، والكلمات اللاتينية داخله من اليسار */
     static List<Word> order(List<Word> in) {
@@ -140,7 +174,8 @@ final class PdfTools {
         }
         return out;
     }
-    private static boolean rtl(Word w) { for (int i = 0; i < w.t.length(); i++) { byte d = Character.getDirectionality(w.t.charAt(i)); if (d == Character.DIRECTIONALITY_RIGHT_TO_LEFT || d == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC) return true; } return false; }
+    private static boolean rtl(Word w) { return rtl(w.t); }
+    private static boolean rtl(String t) { for (int i = 0; i < t.length(); i++) { byte d = Character.getDirectionality(t.charAt(i)); if (d == Character.DIRECTIONALITY_RIGHT_TO_LEFT || d == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC) return true; } return false; }
     private static boolean ltr(Word w) { if (rtl(w)) return false; for (int i = 0; i < w.t.length(); i++) if (Character.isLetter(w.t.charAt(i))) return true; return false; }
     private static JSONArray rect(Word w) throws org.json.JSONException { return new JSONArray().put(r1(w.x)).put(r1(w.y)).put(r1(w.w)).put(r1(w.h)); }
     private static double r1(float v) { return Math.round(v * 10) / 10.0; }
