@@ -103,19 +103,28 @@ export async function openReader(meta, nav) {
   }
   function fill(e, i) {
     if (e.at === i) return; e.at = i; e.no.textContent = !isPdf && i >= 0 && i < count ? i + 1 : '';
-    if (isPdf) { const v = views[i] || []; e.inner.dir = rtl ? 'rtl' : 'ltr'; e.inner.classList.toggle('two', v.length > 1); e.inner.replaceChildren(...v.map((p, k) => { const im = pic(p), s = h('div', { class: 'slot' }, im); im._side = v.length < 2 ? 'c' : (k === 0) === rtl ? 'l' : 'r'; if (im.complete && im.naturalWidth) requestAnimationFrame(() => place(im)); return s; })); }
+    if (isPdf) { const v = views[i] || []; e.inner.dir = rtl ? 'rtl' : 'ltr'; e.inner.classList.toggle('two', v.length > 1); e.inner.replaceChildren(...v.map((p, k) => { const im = pic(p), s = h('div', { class: im.complete && im.naturalWidth ? 'slot' : 'slot wait', 'data-n': p + 1 }, im); im._side = v.length < 2 ? 'c' : (k === 0) === rtl ? 'l' : 'r'; if (im.complete && im.naturalWidth) requestAnimationFrame(() => place(im)); return s; })); const o = e === A ? B : A; if ($$('.slot', o.inner).some(s => !s.querySelector('img'))) { o.at = -1; } }
     else e.inner.style.transform = `translateX(${(rtl ? 1 : -1) * i * e.step}px)`;
   }
   const cache = new Map(), imgW = () => Math.round(Math.min(2000, W * Math.min(3, devicePixelRatio * 1.4)));
-  const load = async (im, i) => { try { im.src = await P.url(i, imgW()); } catch { im.dispatchEvent(new Event('error')); } };
+  // دور التحميل: صفحة واحدة في كل مرة، والأقرب لما يراه القارئ أولاً. ما ابتعد عنه يُلغى حتى لا ينتظر خلفه
+  let queue = [], loading = 0; const near = im => Math.abs(im._i - pn(page)), stale = im => strip ? !im._on : near(im) > 5;
+  const load = (im, i) => { queue = queue.filter(x => x !== im); im._i = i; queue.push(im); pump(); };
+  const pump = async () => {
+    if (dead || loading >= (isMag ? 2 : 1) || !queue.length) return;
+    queue = queue.filter(im => { const s = stale(im); if (s) for (const [k, x] of cache) if (x === im) cache.delete(k); return !s; }).sort((a, b) => near(a) - near(b));
+    const im = queue.shift(); if (!im) return; loading++; let out = 0; const end = () => { if (out) return; out = 1; clearTimeout(t); loading--; pump(); }, t = setTimeout(end, 15000); im.addEventListener('load', end, { once: true }); im.addEventListener('error', end, { once: true });
+    try { const u = await P.url(im._i, imgW()); im.src = im._try ? u + (u.startsWith('blob:') ? '' : '&r=' + im._try) : u; } catch { im.dispatchEvent(new Event('error')); }
+    pump();
+  };
   function pic(i) {
     const k = i + ':' + (isMag ? 0 : imgW()); let im = cache.get(k); if (im) return im;
-    im = h('img', { alt: `صفحة ${i + 1}`, draggable: 'false', onload: () => { if (!im.naturalWidth) return; if (!wide.has(i) && im.naturalWidth > im.naturalHeight * 1.15) { wide.add(i); if (views?.some(v => v.length > 1) && !T && !busy) layout(true); } place(im); }, onerror: () => { const s = im.parentNode; if (s) s.dataset.err = 'تعذّر عرض هذه الصفحة'; } });
+    im = h('img', { alt: `صفحة ${i + 1}`, draggable: 'false', onload: () => { if (!im.naturalWidth) return; if (!wide.has(i) && im.naturalWidth > im.naturalHeight * 1.15) { wide.add(i); if (views?.some(v => v.length > 1) && !T && !busy) layout(true); } place(im); }, onerror: () => { if (dead) return; if ((im._try = (im._try || 0) + 1) < 3) return setTimeout(() => load(im, i), 300); cache.delete(k); const s = im.parentNode; if (s) { s.classList.remove('wait'); s.dataset.err = tr('تعذّر عرض هذه الصفحة'); } } });
     im._i = i; load(im, i); cache.set(k, im); if (cache.size > 12) cache.delete(cache.keys().next().value); return im;
   }
   // وضع الصورة داخل نصف الصفحة أو كلها، مع قص الحواف إن طُلب
   function place(im) {
-    const s = im.parentNode; if (!s?.classList.contains('slot')) return; const w = s.clientWidth, hh = s.clientHeight, iw = im.naturalWidth, ih = im.naturalHeight; if (!w || !iw) return;
+    const s = im.parentNode; if (!s?.classList.contains('slot')) return; const w = s.clientWidth, hh = s.clientHeight, iw = im.naturalWidth, ih = im.naturalHeight; if (!w || !iw) return; s.classList.remove('wait');
     let c = { l: 0, t: 0, r: 0, b: 0 }; if (S.crop) { c = crops.get(im._i); if (!c) { try { c = margins(im); } catch { c = { l: 0, t: 0, r: 0, b: 0 }; } crops.set(im._i, c); } }
     const cw = (1 - c.l - c.r) * iw, ch = (1 - c.t - c.b) * ih, k = Math.min(w / cw, hh / ch), x = im._side === 'l' ? 0 : im._side === 'r' ? w - cw * k : (w - cw * k) / 2;
     Object.assign(im.style, { width: iw * k + 'px', height: ih * k + 'px', left: x - c.l * iw * k + 'px', top: (hh - ch * k) / 2 - c.t * ih * k + 'px', clipPath: S.crop ? `inset(${c.t * 100}% ${c.r * 100}% ${c.b * 100}% ${c.l * 100}%)` : '' });
@@ -153,7 +162,7 @@ export async function openReader(meta, nav) {
     const show2 = im => { if (im.src) return; im.onload = () => { im.style.height = ''; im.classList.remove('wait'); if (S.crop) cropStrip(im); layer(im); }; im.onerror = () => { im.alt = tr('تعذّر عرض هذه الصفحة'); }; load(im, im._i); };
     const old = scroller; scroller = h('div', { class: 'strip' }, [...Array(N).keys()].map(i => { const im = h('img', { class: 'wait', alt: `صفحة ${i + 1}`, draggable: 'false' }); im._i = i; return h('div', { class: 'sp' }, im); }));
     old ? old.replaceWith(scroller) : lens.append(scroller); const I = $$('img', scroller);
-    io = new IntersectionObserver(L => { for (const x of L) { const im = x.target.firstChild; if (x.isIntersecting) show2(im); else if (im.src && im.complete) { im.style.height = im.offsetHeight + 'px'; im.classList.add('wait'); im.onload = im.onerror = null; im.removeAttribute('src'); } } }, { root: scroller, rootMargin: '250% 0px' });
+    io = new IntersectionObserver(L => { for (const x of L) { const im = x.target.firstChild; im._on = x.isIntersecting; if (x.isIntersecting) show2(im); else if (im.src && im.complete) { im.style.height = im.offsetHeight + 'px'; im.classList.add('wait'); im.onload = im.onerror = null; im.removeAttribute('src'); } } }, { root: scroller, rootMargin: '250% 0px' });
     I.forEach(im => io.observe(im.parentNode));
     const jumpTo = p => { const e = scroller.children[p]; if (e) scroller.scrollTop = e.offsetTop; }; scroller.to = jumpTo; jumpTo(at); requestAnimationFrame(() => { jumpTo(at); setTimeout(() => { quiet2 = false; }, 300); });
     scroller.addEventListener('scroll', () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; if (dead || quiet2 || !strip) return; const y = scroller.scrollTop + H * .4, c = scroller.children; let lo = 0, hi = c.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; c[m].offsetTop <= y ? lo = m : hi = m - 1; } if (scroller.scrollTop + H >= scroller.scrollHeight - 4) { lo = N - 1; } if (lo !== page) { page = lo; info(); } }); });
@@ -193,7 +202,7 @@ export async function openReader(meta, nav) {
     };
     requestAnimationFrame(step);
   }
-  function go(d) { if (busy || T || (isPdf && !P)) return; if (strip) { if (d > 0 && scroller.scrollTop + H >= scroller.scrollHeight - 4) return edge(1); return scroller.scrollBy({ top: d * H * .85, behavior: 'smooth' }); } if (scale > 1) unzoom(); if (begin(d)) finish(true); else edge(d); }
+  function go(d) { if (seekT) seek(); if (busy || T || (isPdf && !P)) return; if (strip) { if (d > 0 && scroller.scrollTop + H >= scroller.scrollHeight - 4) return edge(1); return scroller.scrollBy({ top: d * H * .85, behavior: 'smooth' }); } if (scale > 1) unzoom(); if (begin(d)) finish(true); else edge(d); }
   function edge(d) { if (d > 0 && isPdf && meta.lib) return following(); toast(d > 0 ? 'هذه آخر صفحة' : 'هذه أول صفحة'); }
   let asked = false;
   async function following(force) {
@@ -260,7 +269,9 @@ export async function openReader(meta, nav) {
   stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
   const key = e => { if (e.target.tagName === 'INPUT') return; if (e.key === 'ArrowLeft') go(rtl ? 1 : -1); if (e.key === 'ArrowRight') go(rtl ? -1 : 1); };
   const show = v => { if (!v && (ed || root.querySelector('.rd-find'))) return; chrome = v; root.classList.toggle('bare', !v); };
-  range.addEventListener('input', () => jump(range.value - 1));
+  // أثناء السحب يتغير الرقم فقط، وتُفتح الصفحة عند التوقف حتى لا تُرسم كل الصفحات التي مرّ عليها
+  let seekT = 0; const seek = () => { clearTimeout(seekT); if (!seekT) return; seekT = 0; if (dead) return; if (busy || T) { seekT = setTimeout(seek, 80); return; } jump(range.value - 1); info(); };
+  range.addEventListener('input', () => { if (!isPdf) return jump(range.value - 1); label.textContent = `${range.value} / ${N}`; clearTimeout(seekT); seekT = setTimeout(seek, 180); }); range.addEventListener('change', seek);
 
   function applyFilter() {
     const f = filterOf(S.filter); lens.style.filter = [f.css, S.bright !== 100 && `brightness(${S.bright / 100})`, S.contrast !== 100 && `contrast(${S.contrast / 100})`].filter(Boolean).join(' ') || 'none';
