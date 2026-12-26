@@ -1,13 +1,16 @@
 // القارئ: صفحات، تقليب مثل الكتاب، فلاتر، فهرس، تكبير
 import { h, ib, icon, sheet, toast, Native, b64, $$, layers } from './util.js';
 import { settings as S, setS, getBody, put } from './db.js';
-import { call, ensurePdf } from './native.js';
+import { call } from './native.js';
+import { pages, nextOf, innerList, margins, parse } from './library.js';
+import { importFile } from './home.js';
 import { say, hush, split } from './speech.js';
 import { FILTERS, EFFECTS, filterOf, effectOf } from './filters.js';
 
 export async function openReader(meta, nav) {
-  const body = await getBody(meta.id), isPdf = meta.type === 'pdf';
-  let rtl = isPdf ? (meta.flip || 'rtl') === 'rtl' : body.dir !== 'ltr';
+  const isPdf = meta.type !== 'doc', isMag = meta.type === 'mag', body = isPdf ? null : await getBody(meta.id), sk = isPdf ? 'sr:' + (meta.series || parse(meta.name).series).toLowerCase() : '', mem = (S.series || {})[sk] || {};
+  let rtl = isPdf ? (meta.flip || mem.flip || 'rtl') === 'rtl' : body.dir !== 'ltr', strip = isPdf && !!(meta.strip ?? mem.strip), P = null, N = 1, views = null, scroller = null;
+  const wide = new Set(), crops = new Map(), pn = v => views ? views[v]?.[0] ?? 0 : v, vOf = p => views ? Math.max(0, views.findIndex(v => v.includes(p))) : p;
   let W, H, page = meta.page || 0, count = 1, busy = false, chrome = true, scale = 1, px = 0, py = 0, dead = false, heads = [], autoT = 0, audio;
 
   const mk = () => {
@@ -25,8 +28,8 @@ export async function openReader(meta, nav) {
   const bmBtn = ib('mark2', 'علامة على الصفحة', () => mark());
   const top = h('header', { class: 'bar rd-top' }, ib('back', 'رجوع', () => nav.back()), h('h1', {}, meta.name), bmBtn, ib('list', 'الفهرس والعلامات', () => toc()));
   const bottom = h('footer', { class: 'rd-bot' }, h('div', { class: 'rd-seek' }, range, label),
-    h('div', { class: 'rd-tools' }, tool('filter', 'الفلاتر', filtersUi), tool('page', 'التقليب', effectsUi), isPdf ? tool('dir', 'الاتجاه', flipDir) : tool('text', 'الخط', fontUi), tool('auto', 'تلقائي', autoTurn), tool('voice', 'صوت', voice)));
-  const root = h('main', { class: 'reader' }, stage, top, bottom);
+    h('div', { class: 'rd-tools' }, tool('filter', 'الفلاتر', filtersUi), tool('page', 'التقليب', effectsUi), isPdf ? tool('view', 'العرض', viewUi) : tool('text', 'الخط', fontUi), tool('auto', 'تلقائي', autoTurn), isMag ? tool('mag', 'الفصل التالي', () => following(true)) : tool('voice', 'صوت', voice)));
+  const root = h('main', { class: 'reader' + (isMag ? ' magr' : '') }, stage, top, bottom);
   function tool(i, t, fn) { return h('button', { type: 'button', onclick: fn, html: icon(i) + `<span>${t}</span>` }); }
 
   // القراءة بصوت: تبدأ من الصفحة الحالية وتقلب الصفحات وحدها
@@ -45,24 +48,26 @@ export async function openReader(meta, nav) {
     reading = true; voiceBtn().classList.add('on'); let failed = false, any = false; const live = () => reading && !dead;
     const speak = async t => { for (const s of split(t)) { if (!live()) return; const r = await say(s); if (r === 0) { failed = true; return; } any = true; } };
     const to = async p => { await settle(); if (live() && p > page) p === page + 1 ? go(1) : jump(p); await settle(); };
-    if (isPdf) { for (let p = page; live() && p < count && !failed; p++) { await to(p); const t = await call('pdfText', meta.id, p); if (t) await speak(t); if (page !== p && live()) p = page - 1; } }
+    if (isPdf) { const now = () => strip ? page : pn(page); for (let p = now(); live() && p < N && !failed; p++) { await settle(); if (live() && vOf(p) !== page) vOf(p) === page + 1 ? go(1) : jump(p); await settle(); const at = page, t = await call('pdfText', meta.id, p); if (t) await speak(t); if (page !== at && live()) p = now() - 1; } }
     else { const L = leaves(A).length; let i = leaves(A).findIndex(x => pageOf(x) >= page); if (i < 0) i = 0; for (; live() && i < L && !failed; i++) { const x = leaves(A)[i]; await to(pageOf(x)); if (!live()) return; glow(i); await speak(x.textContent); } }
     if (!live()) return; quiet(); toast(failed ? 'صوت هذه اللغة غير متوفر. ثبّته من إعدادات «تحويل النص إلى كلام» في جهازك' : any ? 'انتهت القراءة' : 'لا يوجد نص يمكن قراءته. قد تكون الصفحات صوراً');
   }
 
+  const fail = (...x) => { stage.replaceChildren(h('div', { class: 'empty solo' }, ...x)); bottom.remove(); bmBtn.remove(); P = null; };
   async function init() {
     if (isPdf) {
-      if (!Native) { stage.replaceChildren(h('div', { class: 'empty' }, h('p', {}, 'عرض ملفات PDF يعمل داخل تطبيق الأندرويد فقط.'))); bottom.remove(); return; }
-      const n = await ensurePdf(meta.id, body);
-      if (n < 1) { stage.replaceChildren(h('div', { class: 'empty' }, h('p', {}, 'تعذّر فتح الملف. قد يكون تالفاً أو محمياً بكلمة سر.'))); bottom.remove(); return; }
-      count = n;
+      try { P = await pages(meta); } catch (e) { return fail(h('p', {}, e.message)); }
+      if (dead) return P.close?.(); if (!P.n) { const L = innerList(meta, P, nav, importFile); fail(); stage.replaceChildren(L); stage.classList.add('list'); return; }
+      N = P.n; heads = P.heads || []; if (page >= N) page = 0; meta.rt = Date.now(); put(meta); Native?.volKeys?.(!!S.vol);
     }
     layout();
   }
+  // الصفحات المعروضة سوية: الغلاف وحده، ثم كل صفحتين متقابلتين إذا كانت الشاشة بالعرض
+  function group2(two) { const v = []; for (let i = 0; i < N; i++) if (two && i && !wide.has(i) && i + 1 < N && !wide.has(i + 1)) v.push([i, ++i]); else v.push([i]); return v; }
   function layout(keep) {
-    const frac = keep && count > 1 ? page / count : null;
-    const r = stage.getBoundingClientRect(); if (!r.width) return;
-    W = Math.min(r.width, 760); H = r.height; Object.assign(lens.style, { width: W + 'px', height: H + 'px' });
+    const frac = keep && count > 1 ? page / count : null, p0 = isPdf ? (views ? pn(page) : page) : 0;
+    const r = stage.getBoundingClientRect(); if (!r.width) return; const two = isPdf && !strip && S.spread && r.width > r.height * 1.15;
+    W = Math.min(r.width, two ? r.height * 1.6 : isPdf && !strip ? 1000 : 760); H = r.height; Object.assign(lens.style, { width: W + 'px', height: H + 'px' });
     if (!isPdf) {
       const mx = Math.max(22, W * .07), mt = 64, cw = Math.floor(W - 2 * mx), ch = Math.floor(H - mt - 56), gap = 40;
       for (const e of [A, B]) { Object.assign(e.inner.style, { height: ch + 'px', width: cw + 'px', columnWidth: cw + 'px', columnGap: gap + 'px', fontSize: S.size + 'px', lineHeight: S.lh }); Object.assign(e.inner.parentNode.style, { left: mx + 'px', top: mt + 'px', width: cw + 'px', height: ch + 'px' }); e.inner.style.setProperty('--ch', ch + 'px'); e.step = cw + gap; e.inner.style.transform = 'none'; }
@@ -71,30 +76,60 @@ export async function openReader(meta, nav) {
       heads = $$('h1,h2,h3', A.inner).filter(e => e.textContent.trim()).map(e => { const b = e.getBoundingClientRect(); return { t: e.textContent.trim(), l: +e.tagName[1], p: Math.max(0, Math.round((rtl ? o.right - b.right : b.left - o.left) / k / (cw + gap))) }; });
       if (frac != null) page = Math.round(frac * count);
     }
-    page = Math.min(Math.max(0, page), count - 1); A.at = B.at = -1; rest();
+    if (isPdf) { views = group2(two); count = views.length; page = vOf(Math.min(p0, N - 1)); } else N = count;
+    page = Math.min(Math.max(0, page), count - 1); A.at = B.at = -1; if (strip) return layStrip(); rest();
   }
   function fill(e, i) {
-    if (e.at === i) return; e.at = i; e.no.textContent = i >= 0 && i < count ? i + 1 : '';
-    if (isPdf) { e.inner.replaceChildren(); if (i >= 0 && i < count) e.inner.append(pdfImg(i)); }
+    if (e.at === i) return; e.at = i; e.no.textContent = !isPdf && i >= 0 && i < count ? i + 1 : '';
+    if (isPdf) { const v = views[i] || []; e.inner.dir = rtl ? 'rtl' : 'ltr'; e.inner.classList.toggle('two', v.length > 1); e.inner.replaceChildren(...v.map((p, k) => { const im = pic(p), s = h('div', { class: 'slot' }, im); im._side = v.length < 2 ? 'c' : (k === 0) === rtl ? 'l' : 'r'; if (im.complete && im.naturalWidth) requestAnimationFrame(() => place(im)); return s; })); }
     else e.inner.style.transform = `translateX(${(rtl ? 1 : -1) * i * e.step}px)`;
   }
-  const cache = new Map();
-  function pdfImg(i) {
-    const w = Math.round(Math.min(2000, W * Math.min(3, devicePixelRatio * 1.4))), k = i + ':' + w; let im = cache.get(k);
-    if (!im) { im = h('img', { src: `pdf/${meta.id}/${i}?w=${w}`, alt: `صفحة ${i + 1}`, draggable: 'false' }); cache.set(k, im); if (cache.size > 8) cache.delete(cache.keys().next().value); }
-    return im;
+  const cache = new Map(), imgW = () => Math.round(Math.min(2000, W * Math.min(3, devicePixelRatio * 1.4)));
+  const load = async (im, i) => { try { im.src = await P.url(i, imgW()); } catch { im.dispatchEvent(new Event('error')); } };
+  function pic(i) {
+    const k = i + ':' + (isMag ? 0 : imgW()); let im = cache.get(k); if (im) return im;
+    im = h('img', { alt: `صفحة ${i + 1}`, draggable: 'false', onload: () => { if (!im.naturalWidth) return; if (!wide.has(i) && im.naturalWidth > im.naturalHeight * 1.15) { wide.add(i); if (views?.some(v => v.length > 1) && !T && !busy) layout(true); } place(im); }, onerror: () => { const s = im.parentNode; if (s) s.dataset.err = 'تعذّر عرض هذه الصفحة'; } });
+    im._i = i; load(im, i); cache.set(k, im); if (cache.size > 12) cache.delete(cache.keys().next().value); return im;
   }
+  // وضع الصورة داخل نصف الصفحة أو كلها، مع قص الحواف إن طُلب
+  function place(im) {
+    const s = im.parentNode; if (!s?.classList.contains('slot')) return; const w = s.clientWidth, hh = s.clientHeight, iw = im.naturalWidth, ih = im.naturalHeight; if (!w || !iw) return;
+    let c = { l: 0, t: 0, r: 0, b: 0 }; if (S.crop) { c = crops.get(im._i); if (!c) { try { c = margins(im); } catch { c = { l: 0, t: 0, r: 0, b: 0 }; } crops.set(im._i, c); } }
+    const cw = (1 - c.l - c.r) * iw, ch = (1 - c.t - c.b) * ih, k = Math.min(w / cw, hh / ch), x = im._side === 'l' ? 0 : im._side === 'r' ? w - cw * k : (w - cw * k) / 2;
+    Object.assign(im.style, { width: iw * k + 'px', height: ih * k + 'px', left: x - c.l * iw * k + 'px', top: (hh - ch * k) / 2 - c.t * ih * k + 'px', clipPath: S.crop ? `inset(${c.t * 100}% ${c.r * 100}% ${c.b * 100}% ${c.l * 100}%)` : '' });
+  }
+
+  // ---- الشريط الطويل ----
+  let io = null, raf = 0;
+  function layStrip() {
+    io?.disconnect(); book.style.display = 'none'; root.classList.add('strip-on'); const at = page; let quiet2 = true;
+    const show2 = im => { if (im.src) return; im.onload = () => { im.style.height = ''; im.classList.remove('wait'); if (S.crop) cropStrip(im); }; im.onerror = () => { im.alt = 'تعذّر عرض هذه الصفحة'; }; load(im, im._i); };
+    const old = scroller; scroller = h('div', { class: 'strip' }, [...Array(N).keys()].map(i => { const im = h('img', { class: 'wait', alt: `صفحة ${i + 1}`, draggable: 'false' }); im._i = i; return h('div', { class: 'sp' }, im); }));
+    old ? old.replaceWith(scroller) : lens.append(scroller); const I = $$('img', scroller);
+    io = new IntersectionObserver(L => { for (const x of L) { const im = x.target.firstChild; if (x.isIntersecting) show2(im); else if (im.src && im.complete) { im.style.height = im.offsetHeight + 'px'; im.classList.add('wait'); im.onload = im.onerror = null; im.removeAttribute('src'); } } }, { root: scroller, rootMargin: '250% 0px' });
+    I.forEach(im => io.observe(im.parentNode));
+    const jumpTo = p => { const e = scroller.children[p]; if (e) scroller.scrollTop = e.offsetTop; }; scroller.to = jumpTo; jumpTo(at); requestAnimationFrame(() => { jumpTo(at); setTimeout(() => { quiet2 = false; }, 300); });
+    scroller.addEventListener('scroll', () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; if (dead || quiet2 || !strip) return; const y = scroller.scrollTop + H * .4, c = scroller.children; let lo = 0, hi = c.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; c[m].offsetTop <= y ? lo = m : hi = m - 1; } if (scroller.scrollTop + H >= scroller.scrollHeight - 4) { lo = N - 1; } if (lo !== page) { page = lo; info(); } }); });
+    info();
+  }
+  function cropStrip(im) { let c = crops.get(im._i); if (!c) { try { c = margins(im); } catch { return; } crops.set(im._i, c); } const k = 1 / (1 - c.l - c.r); Object.assign(im.style, { width: k * 100 + '%', maxWidth: 'none', marginInlineStart: '0', transform: `translateX(${(rtlDoc() ? 1 : -1) * (rtlDoc() ? c.r : c.l) * 100}%)` }); }
+  const rtlDoc = () => document.documentElement.dir === 'rtl';
+  function unStrip() { io?.disconnect(); io = null; scroller?.remove(); scroller = null; book.style.display = ''; root.classList.remove('strip-on'); }
+
   const reset = e => { for (const p of ['transform', 'opacity', 'clipPath', 'transformOrigin', 'webkitMaskImage', 'maskImage']) e.style[p] = ''; e.shade(0); };
   function rest() {
     reset(A); reset(B); flap.style.display = flapSh.style.display = 'none'; A.style.zIndex = 2; B.style.zIndex = 1; B.style.visibility = 'hidden';
-    fill(A, page); if (isPdf) for (const d of [1, -1]) if (page + d >= 0 && page + d < count) pdfImg(page + d);
-    range.max = count; range.value = page + 1; label.textContent = `${page + 1} / ${count}`;
-    bmBtn.classList.toggle('on', (meta.marks || []).includes(page)); book.dataset.page = page; book.dataset.count = count;
-    if (meta.page !== page || meta.pages !== count) { meta.page = page; meta.pages = count; put(meta); }
+    fill(A, page); if (isPdf) for (const d of [1, -1, 2]) for (const p of views[page + d] || []) pic(p); info();
+  }
+  function info() {
+    const p = pn(page), v = views?.[page] || [p]; range.max = N; range.value = p + 1; label.textContent = `${v.map(x => x + 1).join('-')} / ${N}`;
+    bmBtn.classList.toggle('on', (meta.marks || []).some(x => v.includes(x))); book.dataset.page = p; book.dataset.count = N;
+    const last = isPdf && page >= count - 1 ? N - 1 : p; if (meta.page !== last || meta.pages !== N) { meta.page = last; meta.pages = N; put(meta); }
   }
   // تهيئة الانتقال: a الصفحة التي تتحرك، b التي تحتها
   let T = null;
   function begin(d) {
+    if (strip) return false;
     if (page + d < 0 || page + d >= count) return false;
     if (d > 0) fill(B, page + 1); else { const t = A; A = B; B = t; fill(A, page - 1); }
     A.style.zIndex = 2; B.style.zIndex = 1; A.style.visibility = B.style.visibility = 'visible';
@@ -111,8 +146,14 @@ export async function openReader(meta, nav) {
     };
     requestAnimationFrame(step);
   }
-  function go(d) { if (busy || T) return; if (scale > 1) unzoom(); if (begin(d)) finish(true); else toast(d > 0 ? 'هذه آخر صفحة' : 'هذه أول صفحة'); }
-  function jump(i) { i = Math.min(Math.max(0, i), count - 1); if (busy || i === page) return; page = i; rest(); }
+  function go(d) { if (busy || T || (isPdf && !P)) return; if (strip) { if (d > 0 && scroller.scrollTop + H >= scroller.scrollHeight - 4) return edge(1); return scroller.scrollBy({ top: d * H * .85, behavior: 'smooth' }); } if (scale > 1) unzoom(); if (begin(d)) finish(true); else edge(d); }
+  function edge(d) { if (d > 0 && isPdf && meta.lib) return following(); toast(d > 0 ? 'هذه آخر صفحة' : 'هذه أول صفحة'); }
+  let asked = false;
+  async function following(force) {
+    if (asked) return; asked = true; const m = await nextOf(meta); asked = false; if (dead) return; if (!m) return toast(force ? 'لا يوجد فصل بعد هذا في مكتبتك' : 'هذه آخر صفحة');
+    const close = sheet(force ? 'الفصل التالي' : 'خلص هذا الفصل', h('p', {}, m.name), h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: () => { close(); nav.swap('read', m.id); } }, 'اقرأ الفصل التالي'), h('button', { class: 'btn', type: 'button', onclick: () => close() }, 'لاحقاً')));
+  }
+  function jump(p) { p = Math.min(Math.max(0, p), N - 1); if (strip) { scroller.to(p); return; } const i = isPdf ? vOf(p) : p; if (busy || i === page) return; page = i; rest(); }
 
   // طي الورقة: خط طي مائل، والجزء المرفوع ينعكس حوله ويظهر ظهر الورقة
   function curl(p, s) {
@@ -142,6 +183,7 @@ export async function openReader(meta, nav) {
   const bound = () => { const mx = W * (scale - 1) / 2, my = H * (scale - 1) / 2; px = Math.max(-mx, Math.min(mx, px)); py = Math.max(-my, Math.min(my, py)); zoom(); };
   const unzoom = () => { scale = 1; px = py = 0; zoom(); };
   stage.addEventListener('pointerdown', e => {
+    if (strip) { g0 = { x: e.clientX, y: e.clientY, t: e.timeStamp }; return; } if (isPdf && !P) return;
     try { stage.setPointerCapture(e.pointerId); } catch { /* حدث مصطنع */ } pts.set(e.pointerId, e);
     if (pts.size === 2) { const [a, b] = [...pts.values()]; if (T && !busy) finish(false); g0 = { pinch: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), sc: scale }; }
     else if (pts.size === 1) g0 = { x: e.clientX, y: e.clientY, t: e.timeStamp, px, py, moved: 0 };
@@ -152,10 +194,11 @@ export async function openReader(meta, nav) {
     const dx = e.clientX - g0.x, dy = e.clientY - g0.y; g0.moved = Math.max(g0.moved, Math.hypot(dx, dy));
     if (scale > 1) { px = g0.px + dx; py = g0.py + dy; return bound(); }
     if (busy || !g0.moved) return;
-    if (!T && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) && !g0.dead) { const d = dx * (rtl ? 1 : -1) > 0 ? 1 : -1; if (!begin(d)) { g0.dead = 1; toast(d > 0 ? 'هذه آخر صفحة' : 'هذه أول صفحة'); } }
+    if (!T && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) && !g0.dead) { const d = dx * (rtl ? 1 : -1) > 0 ? 1 : -1; if (!begin(d)) { g0.dead = 1; edge(d); } }
     if (T) { const v = Math.max(0, Math.min(1, dx * (rtl ? 1 : -1) * T.d / W)); g0.v = v; paint(T.d > 0 ? v * .98 : 1 - v * .98); }
   });
   const up = e => {
+    if (strip) { const g = g0; g0 = null; if (g && e.type === 'pointerup' && Math.hypot(e.clientX - g.x, e.clientY - g.y) < 10 && e.timeStamp - g.t < 500) show(!chrome); return; }
     if (!pts.delete(e.pointerId) || !g0) return; const g = g0; if (pts.size) return; g0 = null;
     if (g.pinch) { if (scale < 1.08) unzoom(); return; }
     // آخر موقع للإصبع قد يصل مع الرفع فقط إذا كان الجهاز بطيئاً
@@ -176,7 +219,7 @@ export async function openReader(meta, nav) {
     book.classList.toggle('inv', f.dark); root.classList.toggle('dark-read', f.dark);
     // طبقات اللون فوق الفلتر وليست تحته
     stage.style.setProperty('--tint', f.tint || 'transparent'); stage.style.setProperty('--warm', `rgba(255,150,40,${S.warm / 250})`);
-    over.style.width = lens.style.width; over.style.display = f.tint || f.vig || S.warm ? '' : 'none'; // دمج الألوان مكلف، نشغله عند الحاجة فقط
+    over.style.width = lens.style.width;  over.style.display = f.tint || f.vig || S.warm ? '' : 'none'; // دمج الألوان مكلف، نشغله عند الحاجة فقط
     over.style.background = f.tint || 'transparent'; over.classList.toggle('vigOn', f.vig);
   }
   function filtersUi() {
@@ -190,28 +233,38 @@ export async function openReader(meta, nav) {
   function effectsUi() {
     const grid = h('div', { class: 'chips wrap' }, EFFECTS.map(f => h('button', { type: 'button', class: 'chip' + (S.effect === f.id ? ' on' : ''), 'data-e': f.id, onclick: e => { if (busy || T) return; setS({ effect: f.id }); $$('.on', grid).forEach(x => x.classList.remove('on')); e.currentTarget.classList.add('on'); demo(); } }, f.name)));
     sheet('حركة تقليب الصفحات', h('p', { class: 'hint' }, 'اختر حركة وشاهدها على الصفحة فوراً.'), grid,
-      h('label', { class: 'switch' }, h('span', {}, 'صوت تقليب الورق'), h('input', { type: 'checkbox', ...(S.sound ? { checked: true } : {}), onchange: e => { setS({ sound: e.target.checked }); rustle(); } }))).el.classList.add('clear');
+      h('label', { class: 'switch' }, h('span', {}, 'صوت تقليب الورق'), h('input', { type: 'checkbox', ...(S.sound ? { checked: true } : {}), onchange: e => { setS({ sound: e.target.checked }); rustle(); } })), isPdf && volSwitch()).el.classList.add('clear');
   }
   const demo = () => { if (count > 1) { if (begin(page < count - 1 ? 1 : -1)) finish(true); } };
   function fontUi() {
     const step = (t, k, d, a, b, f) => { const o = h('output', {}, f(S[k])), set = x => { setS({ [k]: +Math.max(a, Math.min(b, S[k] + x)).toFixed(1) }); o.textContent = f(S[k]); layout(true); }; return h('div', { class: 'stepper' }, h('span', {}, t), h('button', { type: 'button', 'aria-label': 'تصغير ' + t, onclick: () => set(-d) }, '−'), o, h('button', { type: 'button', 'aria-label': 'تكبير ' + t, onclick: () => set(d) }, '+')); };
     sheet('الخط', step('حجم الخط', 'size', 1, 13, 34, v => v), step('تباعد الأسطر', 'lh', .1, 1.3, 2.8, v => v.toFixed(1))).el.classList.add('clear');
   }
-  function flipDir() { if (T || busy) return; rtl = !rtl; meta.flip = rtl ? 'rtl' : 'ltr'; put(meta); range.dir = meta.flip; toast(rtl ? 'التقليب عربي: من اليمين لليسار' : 'التقليب إنجليزي: من اليسار لليمين'); }
-  function mark() { const m = new Set(meta.marks || []); m.has(page) ? m.delete(page) : m.add(page); meta.marks = [...m].sort((a, b) => a - b); put(meta); rest(); toast(m.has(page) ? 'انحفظت العلامة' : 'انحذفت العلامة'); }
+  const keep = o => { Object.assign(meta, o); put(meta); setS({ series: { ...(S.series || {}), [sk]: { ...((S.series || {})[sk]), ...o } } }); };
+  const volSwitch = () => h('label', { class: 'switch' }, h('span', {}, 'التقليب بأزرار الصوت'), h('input', { type: 'checkbox', ...(S.vol ? { checked: true } : {}), onchange: e => { setS({ vol: e.target.checked }); Native?.volKeys?.(S.vol); } }));
+  function viewUi() {
+    if (T || busy) return; const box = h('div', {}), pick = (L, on, fn) => h('div', { class: 'chips wrap' }, L.map(([v, t]) => h('button', { type: 'button', class: 'chip' + (on === v ? ' on' : ''), onclick: () => { fn(v); draw(); } }, t)));
+    const sw = (t, k, fn) => h('label', { class: 'switch' }, h('span', {}, t), h('input', { type: 'checkbox', ...(S[k] ? { checked: true } : {}), onchange: e => { setS({ [k]: e.target.checked }); fn(); } }));
+    const draw = () => box.replaceChildren(...[h('h3', {}, 'طريقة العرض'), pick([[false, 'صفحات تنقلب'], [true, 'شريط طويل']], strip, v => { if (v === strip) return; const p = pn(page); if (!v) unStrip(); strip = v; views = null; page = p; unzoom(); layout(); applyFilter(); keep({ strip: v }); }),
+      !strip && h('h3', {}, 'اتجاه القراءة'), !strip && pick([[true, 'من اليمين (مانغا، عربي)'], [false, 'من اليسار (كوميكس)']], rtl, v => { if (v === rtl) return; rtl = v; range.dir = v ? 'rtl' : 'ltr'; layout(true); keep({ flip: v ? 'rtl' : 'ltr' }); }),
+      sw('قص الحواف البيضاء', 'crop', () => layout(true)), !strip && sw('صفحتان عند تدوير الشاشة بالعرض', 'spread', () => layout(true)), volSwitch(), h('p', { class: 'hint' }, 'يتذكر التطبيق العرض والاتجاه لكل فصول هذه السلسلة.')].filter(Boolean));
+    draw(); sheet('العرض', box).el.classList.add('clear');
+  }
+  function mark() { const m = new Set(meta.marks || []); const pp = pn(page), hit = (views?.[page] || [pp]).filter(x => m.has(x)); hit.length ? hit.forEach(x => m.delete(x)) : m.add(pp); meta.marks = [...m].sort((a, b) => a - b); put(meta); info(); toast(!hit.length ? 'انحفظت العلامة' : 'انحذفت العلامة'); }
   function toc() {
     const row = (t, p, c = '') => h('button', { type: 'button', class: c, onclick: () => { close(); jump(p); } }, h('span', {}, t), h('small', {}, p + 1));
-    const m = (meta.marks || []).filter(p => p < count);
-    const close = sheet('الفهرس والعلامات', m.length ? h('h3', {}, 'علاماتي') : '', h('div', { class: 'toc' }, m.map(p => row('صفحة ' + (p + 1), p))), heads.length ? h('h3', {}, 'العناوين') : '', h('div', { class: 'toc' }, heads.map(x => row(x.t, x.p, 'l' + x.l))), !m.length && !heads.length ? h('p', { class: 'hint' }, 'لا توجد عناوين. اضغط على أيقونة العلامة لحفظ صفحة هنا.') : '');
+    const m = (meta.marks || []).filter(p => p < N);
+    const close = sheet('الفهرس والعلامات', m.length ? h('h3', {}, 'علاماتي') : '', h('div', { class: 'toc' }, m.map(p => row('صفحة ' + (p + 1), p))), heads.length ? h('h3', {}, isPdf ? 'الفصول' : 'العناوين') : '', h('div', { class: 'toc' }, heads.map(x => row(x.t, x.p, 'l' + x.l))), !m.length && !heads.length ? h('p', { class: 'hint' }, 'لا توجد عناوين. اضغط على أيقونة العلامة لحفظ صفحة هنا.') : '');
   }
   function autoTurn() {
     if (autoT) { clearInterval(autoT); autoT = 0; return toast('توقف التقليب التلقائي'); }
-    const start = s => { close(); show(false); toast(`يقلب كل ${s} ثانية. اضغط «تلقائي» للإيقاف`); autoT = setInterval(() => { if (page >= count - 1) { clearInterval(autoT); autoT = 0; } else if (!document.hidden && !T) go(1); }, s * 1000); };
+    const start = s => { close(); show(false); toast(`يقلب كل ${s} ثانية. اضغط «تلقائي» للإيقاف`); autoT = setInterval(() => { if (page >= count - 1 && !strip) { clearInterval(autoT); autoT = 0; } else if (!document.hidden && !T) go(1); }, s * 1000); };
     const close = sheet('التقليب التلقائي', h('div', { class: 'chips wrap' }, [10, 20, 30, 45, 60, 90].map(s => h('button', { class: 'chip', type: 'button', onclick: () => start(s) }, `كل ${s} ثانية`))));
   }
-  let rw = innerWidth; const onRes = () => { if (dead || (Math.abs(innerWidth - rw) < 2 && isPdf && H === stage.clientHeight)) return; rw = innerWidth; if (T) return; layout(true); applyFilter(); };
+  const volKey = d => { if (dead || layers.length || reading) return; go(d); };
+  let rw = innerWidth; const onRes = () => { if (isPdf && !P) return; if (dead || (Math.abs(innerWidth - rw) < 2 && isPdf && H === stage.clientHeight)) return; rw = innerWidth; if (T) return; layout(true); applyFilter(); };
   return {
-    root, async mounted() { addEventListener('keydown', key); addEventListener('resize', onRes); Native?.keepOn(true); await init(); applyFilter(); },
-    leave() { dead = true; if (reading) { reading = false; hush(); } clearInterval(autoT); clearTimeout(tapT); removeEventListener('keydown', key); removeEventListener('resize', onRes); Native?.keepOn(false); audio?.close(); if (isPdf && Native) Native.pdfClose(); },
+    root, async mounted() { addEventListener('keydown', key); addEventListener('resize', onRes); window.volKey = volKey; Native?.keepOn(true); await init(); applyFilter(); },
+    leave() { dead = true; if (reading) { reading = false; hush(); } clearInterval(autoT); clearTimeout(tapT); removeEventListener('keydown', key); removeEventListener('resize', onRes); Native?.keepOn(false); Native?.volKeys?.(false); window.volKey = null; io?.disconnect(); P?.close?.(); audio?.close(); if (isPdf && Native) Native.pdfClose(); },
   };
 }

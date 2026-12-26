@@ -7,7 +7,7 @@ concurrency: { group: build, cancel-in-progress: true }
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     strategy: { fail-fast: false, matrix: { api: [33, 34, 35] } }
     env: { BUILD_NO: "${{ github.run_number }}" }
     steps:
@@ -35,6 +35,18 @@ jobs:
           keytool -genkeypair -keystore /tmp/evil.p12 -storepass evilevil -alias e -keyalg RSA -validity 99 -dname CN=evil
           $(ls -d $ANDROID_HOME/build-tools/3[4-9]* | sort -V | tail -1)/apksigner sign --ks /tmp/evil.p12 --ks-pass pass:evilevil --out tests/apk/evil.apk tests/apk/newer.apk
           ls -la tests/apk
+      # مجلات تجريبية: كبيرة، و RAR بأنواعه، ومحمية بكلمة سر
+      - name: Magazine fixtures
+        run: |
+          pip install --quiet --break-system-packages pillow || pip install --quiet pillow
+          python3 tests/fixtures/make.py tests/fx 260
+          D=$PWD/tests/fx; mkdir -p /tmp/pg && cd /tmp/pg && unzip -qo "$D/Naruto - Chapter 2.cbz"
+          7z a -tzip -mem=AES256 -pabc "$D/Locked aes 1.cbz" *.jpg >/dev/null || true
+          curl -fsSL -m 60 https://www.rarlab.com/rar/rarlinux-x64-624.tar.gz | tar xz -C /tmp || true
+          if [ -x /tmp/rar/rar ]; then
+            /tmp/rar/rar a -ma4 -idq "$D/Comic rar4 1.cbr" *.jpg; /tmp/rar/rar a -ma5 -s -idq "$D/Comic rar5 solid 1.cbr" *.jpg; /tmp/rar/rar a -ma5 -pabc -idq "$D/Locked rar 1.cbr" *.jpg
+          else sudo apt-get install -yqq rar >/dev/null && rar a -s -idq "$D/Comic rar5 solid 1.cbr" *.jpg && rar a -pabc -idq "$D/Locked rar 1.cbr" *.jpg; fi
+          ls -la "$D"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -48,8 +60,8 @@ jobs:
           cores: 4
           profile: pixel_6
           disable-animations: false
-          emulator-options: -no-window -gpu swiftshader -memory 4096 -noaudio -no-boot-anim -camera-back none
-          script: timeout -k 10 780 node tests/device.mjs
+          emulator-options: -no-window -gpu swiftshader -memory 4096 -partition-size 8192 -noaudio -no-boot-anim -camera-back none
+          script: timeout -k 10 1100 node tests/device.mjs
       - name: Screens
         if: always()
         run: |

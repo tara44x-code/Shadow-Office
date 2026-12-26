@@ -76,6 +76,8 @@ const P = {
   cut: '<circle cx="7" cy="6.500" r="2.500"/><circle cx="7" cy="17.500" r="2.500"/><path d="M9 8l11 9M9 16l11-9"/>',
   voice: '<path d="M4 9.500v5h3.500l5 4v-13l-5 4zM15.500 9a4 4 0 0 1 0 6M18 6.500a7.500 7.500 0 0 1 0 11"/>',
   code: '<path d="m8 7-5 5 5 5M16 7l5 5-5 5M13.500 5l-3 14"/>',
+  mag: '<path d="M5 4.500h10.500a2 2 0 0 1 2 2V20H7a2 2 0 0 1-2-2zM17.500 7H19v13"/><path d="M8 8h6.500v5H8zM8 16h6.500"/>',
+  view: '<rect x="4" y="5" width="7" height="14" rx="1"/><rect x="13" y="5" width="7" height="14" rx="1"/>',
   clean: '<path d="M6 5h12M12 5l-2 9M5 20 19 9"/>',
 };
 export const icon = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${P[n] || ''}</svg>`;

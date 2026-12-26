@@ -6,3 +6,4 @@ local.properties
 tests/apk/
 *.p12
 *.jks
+tests/fx/

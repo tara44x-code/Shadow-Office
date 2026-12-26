@@ -7,7 +7,6 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.res.Configuration;
-import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Insets;
@@ -19,8 +18,8 @@ import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.print.PrintAttributes;
 import android.print.PrintManager;
-import android.provider.OpenableColumns;
 import android.util.Base64;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -36,21 +35,27 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** غلاف الأندرويد: يعرض الواجهة من داخل التطبيق ويوفر لها الملفات والطباعة وعرض PDF. الإنترنت للتحديث فقط (Updater). */
 public class MainActivity extends Activity {
     private static final String HOST = "app.shadowoffice.local", HOME = "https://" + HOST + "/index.html";
-    private static final int PICK = 1, SAVE = 2;
+    private static final int PICK = 1, SAVE = 2, FILES = 3, TREE = 4;
     private WebView web;
     private FrameLayout root;
     private ValueCallback<Uri[]> chooser;
@@ -60,6 +65,10 @@ public class MainActivity extends Activity {
     private final Object pdfLock = new Object();
     private PdfRenderer pdf;
     private String pdfId;
+    private Library lib;
+    private final Map<String, String> links = new ConcurrentHashMap<>();
+    private volatile String pickJob;
+    private volatile boolean volKeys;
     private Lock lock;
     private Speech speech;
     private Updater updater;
@@ -74,6 +83,7 @@ public class MainActivity extends Activity {
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
         lock = new Lock(this, root, web);
+        lib = new Library(getApplicationContext());
         updater = new Updater(getApplicationContext());
         speech = new Speech(getApplicationContext(), (id, ok) -> js("speechEvent(" + JSONObject.quote(id) + "," + ok + ")"));
         secure();
@@ -177,7 +187,13 @@ public class MainActivity extends Activity {
         path = path.substring(1);
         try {
             if (path.equals("incoming")) return res(200, "application/octet-stream", new FileInputStream(new File(getCacheDir(), "incoming.bin")));
-            if (path.startsWith("pdffile/")) return res(200, "application/pdf", new FileInputStream(pdfFile(path.substring(8))));
+            String src = u.getQueryParameter("s");
+            if (path.equals("src")) return res(200, "application/octet-stream", lib.stream(src));
+            if (path.equals("page")) {
+                byte[] b = lib.page(src, Integer.parseInt(u.getQueryParameter("i")));
+                return b == null ? none : res(200, Library.mime(b), new ByteArrayInputStream(b));
+            }
+            if (path.startsWith("cover/")) return res(200, "image/jpeg", lib.coverOf(path.substring(6), src, "1".equals(u.getQueryParameter("pdf"))));
             if (path.startsWith("pdf/")) {
                 String[] p = path.split("/");
                 String w = u.getQueryParameter("w");
@@ -186,7 +202,7 @@ public class MainActivity extends Activity {
             }
             String m = path.endsWith(".html") ? "text/html" : path.endsWith(".js") ? "text/javascript" : path.endsWith(".css") ? "text/css" : path.endsWith(".png") ? "image/png" : path.endsWith(".jpg") ? "image/jpeg" : "application/octet-stream";
             return res(200, m, getAssets().open("www/" + path));
-        } catch (Exception e) { return none; }
+        } catch (Exception | OutOfMemoryError e) { return none; }
     }
 
     private File pdfFile(String id) {
@@ -204,15 +220,24 @@ public class MainActivity extends Activity {
         synchronized (pdfLock) {
             if (pdf != null && id.equals(pdfId)) return pdf.getPageCount();
             closePdf();
+            String src = links.get(id);
             File f = pdfFile(id);
-            if (!f.exists()) return 0;
+            if (src == null && !f.exists()) return 0;
+            ParcelFileDescriptor p = null;
             try {
-                pdf = new PdfRenderer(ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY));
+                p = src == null ? ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY) : lib.fd(src);
+                pdf = new PdfRenderer(p);
                 pdfId = id;
                 return pdf.getPageCount();
-            } catch (Exception e) { f.delete(); return 0; }
+            } catch (FileNotFoundException e) { return -3;
+            } catch (Exception e) {
+                if (p != null) try { p.close(); } catch (IOException ignored) { }
+                if (src == null) f.delete();
+                return 0;
+            }
         }
     }
+    private InputStream pdfIn(String id) throws IOException { String s = links.get(id); return s == null ? new FileInputStream(pdfFile(id)) : lib.stream(s); }
 
     private byte[] page(String id, int i, int w) {
         synchronized (pdfLock) {
@@ -232,25 +257,32 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static void copy(InputStream in, OutputStream out) throws IOException {
-        byte[] b = new byte[65536];
-        for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
-    }
-
     // ---- فتح ملف من تطبيق آخر ----
     private void receive(Intent i) {
         if (i == null || !Intent.ACTION_VIEW.equals(i.getAction()) || i.getData() == null || !"content".equals(i.getData().getScheme())) return;
         final Uri u = i.getData();
+        final boolean keep = (i.getFlags() & Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0;
         i.setAction(Intent.ACTION_MAIN);
         new Thread(() -> {
-            String name = "file";
-            try (Cursor c = getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
-                if (c != null && c.moveToFirst() && c.getString(0) != null) name = c.getString(0);
-            } catch (Exception ignored) { }
-            try (InputStream in = getContentResolver().openInputStream(u); OutputStream o = new FileOutputStream(new File(getCacheDir(), "incoming.bin"))) {
-                copy(in, o);
-                incomingName = name;
-                runOnUiThread(() -> web.evaluateJavascript("window.appReady&&appIncoming()", null));
+            try {
+                JSONObject o = lib.info(u);
+                boolean linked = false;
+                if (Library.BIG.matcher(o.getString("name")).matches()) {
+                    if (keep) try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION); linked = true; } catch (SecurityException ignored) { }
+                    if (!linked) { // الإذن مؤقت، فنحتفظ بنسخة داخل التطبيق
+                        String id = "l" + Long.toString(System.currentTimeMillis(), 36);
+                        say("ينسخ الملف…");
+                        try (InputStream in = getContentResolver().openInputStream(u); OutputStream out = new FileOutputStream(lib.local(id))) { Library.pipe(in, out); }
+                        catch (IOException e) { lib.local(id).delete(); throw e; }
+                        o.put("uri", "local:" + id);
+                        o.put("size", lib.local(id).length());
+                    }
+                } else {
+                    try (InputStream in = getContentResolver().openInputStream(u); OutputStream out = new FileOutputStream(new File(getCacheDir(), "incoming.bin"))) { Library.pipe(in, out); }
+                    o.remove("uri");
+                }
+                incomingName = o.toString();
+                js("window.appReady&&appIncoming()");
             } catch (Exception e) { say("تعذّر فتح الملف"); }
         }).start();
     }
@@ -261,7 +293,24 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int code, int result, Intent d) {
         super.onActivityResult(code, result, d);
-        if (code == PICK && chooser != null) {
+        if ((code == FILES || code == TREE) && pickJob != null) {
+            final String job = pickJob;
+            pickJob = null;
+            final List<Uri> l = new ArrayList<>();
+            if (result == RESULT_OK && d != null) {
+                if (d.getClipData() != null) for (int k = 0; k < d.getClipData().getItemCount(); k++) l.add(d.getClipData().getItemAt(k).getUri());
+                else if (d.getData() != null) l.add(d.getData());
+            }
+            new Thread(() -> {
+                JSONArray a = new JSONArray();
+                for (Uri u : l) try {
+                    boolean kept = true;
+                    try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (SecurityException e) { kept = false; }
+                    a.put(code == TREE ? new JSONObject().put("tree", u.toString()).put("name", lib.treeName(u)) : lib.info(u).put("kept", kept));
+                } catch (Exception ignored) { }
+                reply(job, a.toString());
+            }).start();
+        } else if (code == PICK && chooser != null) {
             Uri[] out = null;
             if (result == RESULT_OK && d != null) {
                 ClipData c = d.getClipData();
@@ -281,6 +330,16 @@ public class MainActivity extends Activity {
                 catch (Exception e) { say("تعذّر حفظ الملف"); }
             }).start();
         }
+    }
+
+    /** التقليب بأزرار الصوت أثناء القراءة */
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        int k = e.getKeyCode();
+        if (volKeys && !lock.showing() && (k == KeyEvent.KEYCODE_VOLUME_DOWN || k == KeyEvent.KEYCODE_VOLUME_UP)) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN) js("window.volKey&&volKey(" + (k == KeyEvent.KEYCODE_VOLUME_DOWN ? 1 : -1) + ")");
+            return true;
+        }
+        return super.dispatchKeyEvent(e);
     }
 
     @SuppressWarnings("deprecation")
@@ -379,14 +438,53 @@ public class MainActivity extends Activity {
             });
         }
 
-        @JavascriptInterface public void pdfMake(String job, String out, String parts) { new Thread(() -> reply(job, PdfTools.make(getApplicationContext(), MainActivity.this::pdfFile, out, parts))).start(); }
-        @JavascriptInterface public void pdfText(String job, String id, int page) { new Thread(() -> reply(job, PdfTools.text(getApplicationContext(), pdfFile(id), page))).start(); }
+        @JavascriptInterface public void pdfMake(String job, String out, String parts) { new Thread(() -> reply(job, PdfTools.make(getApplicationContext(), MainActivity.this::pdfIn, lib.local(out), parts))).start(); }
+        @JavascriptInterface public void pdfText(String job, String id, int page) { new Thread(() -> reply(job, PdfTools.text(getApplicationContext(), MainActivity.this::pdfIn, id, page))).start(); }
         @JavascriptInterface public int pdfOpen(String id) { return openPdf(id); }
         @JavascriptInterface public void pdfBegin(String id) { closePdf(); pdfFile(id).delete(); }
         @JavascriptInterface public void pdfChunk(String id, String data) {
             try (OutputStream o = new FileOutputStream(pdfFile(id), true)) { o.write(Base64.decode(data, Base64.DEFAULT)); } catch (IOException e) { say("المساحة ممتلئة"); }
         }
-        @JavascriptInterface public void pdfClose() { closePdf(); }
+        @JavascriptInterface public void pdfClose() { closePdf(); new Thread(PdfTools::closeText).start(); }
+        /** ملف PDF يُقرأ من مكانه */
+        @JavascriptInterface public void pdfLink(String id, String src) { if (!src.equals(links.put(id, src))) synchronized (pdfLock) { if (id.equals(pdfId)) closePdf(); } }
+
+        private void pick(String job, Intent i, int code) {
+            runOnUiThread(() -> {
+                if (pickJob != null) reply(pickJob, "[]");
+                pickJob = job;
+                pickAt = SystemClock.elapsedRealtime();
+                try { startActivityForResult(i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), code); }
+                catch (Exception e) { pickJob = null; reply(job, "[]"); say("لا يوجد مدير ملفات على هذا الجهاز"); }
+            });
+        }
+        @JavascriptInterface public void pickFiles(String job) { pick(job, new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), FILES); }
+        @JavascriptInterface public void pickFolder(String job) { pick(job, new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), TREE); }
+        @JavascriptInterface public void scan(String job, String tree) { new Thread(() -> reply(job, lib.scan(tree))).start(); }
+        @JavascriptInterface public void release(String uri) { try { getContentResolver().releasePersistableUriPermission(Uri.parse(uri), Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (Exception ignored) { } }
+        @JavascriptInterface public void magOpen(String job, String src, String pw) { new Thread(null, () -> reply(job, lib.inspect(src, pw)), "mag", 8 << 20).start(); }
+        @JavascriptInterface public void forget(String id, String src) { closePdf(); links.remove(id); lib.forget(id, src); }
+        @JavascriptInterface public void volKeys(boolean on) { volKeys = on; }
+        @JavascriptInterface public void shareSrc(String src, String name) {
+            new Thread(() -> {
+                try {
+                    Uri u;
+                    if (src.startsWith("content://") && src.indexOf('\u0001') < 0) u = Uri.parse(src);
+                    else {
+                        File d = new File(getCacheDir(), "share");
+                        d.mkdirs();
+                        File[] old = d.listFiles();
+                        if (old != null) for (File f : old) f.delete();
+                        File f = new File(d, safe(name));
+                        try (InputStream in = lib.stream(src); OutputStream o = new FileOutputStream(f)) { Library.pipe(in, o); }
+                        u = new Uri.Builder().scheme("content").authority(getPackageName() + ".share").appendPath(f.getName()).build();
+                    }
+                    Intent i = new Intent(Intent.ACTION_SEND).setType(name.endsWith(".pdf") ? "application/pdf" : "application/octet-stream").putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    i.setClipData(ClipData.newRawUri(name, u));
+                    runOnUiThread(() -> { pickAt = SystemClock.elapsedRealtime(); startActivity(Intent.createChooser(i, name)); });
+                } catch (Exception e) { say("تعذّرت المشاركة"); }
+            }).start();
+        }
         @JavascriptInterface public void pdfForget(String id) { closePdf(); pdfFile(id).delete(); }
     }
 }

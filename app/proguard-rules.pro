@@ -5,3 +5,6 @@
 -dontwarn com.tom_roush.**
 -dontwarn com.gemalto.**
 -dontwarn org.bouncycastle.**
+-keep class com.github.junrar.** { *; }
+-dontwarn com.github.junrar.**
+-dontwarn org.slf4j.**

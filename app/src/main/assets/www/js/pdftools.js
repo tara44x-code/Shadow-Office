@@ -11,19 +11,19 @@ export function pages(text, n) {
 async function make(name, parts) {
   const id = uid(), n = await call('pdfMake', id, JSON.stringify(parts));
   if (!(n > 0)) throw new Error(n === -2 ? 'أحد الملفات محمي بكلمة سر' : 'تعذّر تجهيز الملف');
-  const b = await (await fetch('pdffile/' + id)).blob(), m = { id, type: 'pdf', name, t: Date.now(), pv: '', pages: n }; await put(m, new Blob([b], { type: 'application/pdf' })); return m;
+  const m = { id, type: 'pdf', name, t: Date.now(), pv: '', pages: n, uri: 'local:' + id }; await put(m); return m;
 }
 const only = () => { if (Native) return true; toast('أدوات PDF تعمل داخل تطبيق الأندرويد فقط'); return false; };
 export async function mergeUi(files, refresh, first) {
-  const L = files.filter(f => f.type === 'pdf' && !f.del), pick = first ? [first.id] : [];
+  const L = files.filter(f => f.type === 'pdf' && !f.del && !f.gone), pick = first ? [first.id] : [];
   if (L.length < 2) return toast('تحتاج ملفي PDF على الأقل. افتح الملفات أولاً ثم ادمجها');
   const inp = h('input', { class: 'field', value: 'ملف مدموج', 'aria-label': 'اسم الملف الجديد' }), box = h('div', { class: 'toc' }), go = h('button', { class: 'btn primary', type: 'button', onclick: run }, 'دمج');
   const draw = () => { box.replaceChildren(...L.map(f => { const i = pick.indexOf(f.id); return h('button', { type: 'button', class: 'pickrow' + (i >= 0 ? ' on' : ''), 'aria-pressed': String(i >= 0), onclick: () => { i >= 0 ? pick.splice(i, 1) : pick.push(f.id); draw(); } }, h('em', {}, i >= 0 ? i + 1 : ''), h('span', {}, f.name)); })); go.disabled = pick.length < 2; go.textContent = pick.length < 2 ? 'اختر ملفين أو أكثر' : `دمج ${pick.length} ملفات`; };
   const close = sheet('دمج ملفات PDF', h('p', { class: 'hint' }, 'اضغط على الملفات بالترتيب الذي تريده. الملفات الأصلية تبقى كما هي.'), box, h('div', { class: 'ask' }, inp, go)); draw();
-  async function run() { if (!only()) return; go.disabled = true; go.textContent = 'يدمج…'; try { for (const id of pick) if (await ensurePdf(id) < 1) throw new Error('أحد الملفات تالف أو محمي بكلمة سر'); const m = await make(inp.value.trim() || 'ملف مدموج', pick.map(id => ({ id }))); close(); await refresh(); toast(`جاهز: ${m.pages} صفحة`); } catch (e) { toast(e.message); draw(); } }
+  async function run() { if (!only()) return; go.disabled = true; go.textContent = 'يدمج…'; try { for (const id of pick) if (await ensurePdf(L.find(f => f.id === id)) < 1) throw new Error('أحد الملفات تالف أو محمي بكلمة سر'); const m = await make(inp.value.trim() || 'ملف مدموج', pick.map(id => ({ id }))); close(); await refresh(); toast(`جاهز: ${m.pages} صفحة`); } catch (e) { toast(e.message); draw(); } }
 }
 export async function splitUi(meta, refresh) {
-  if (!only()) return; const n = await ensurePdf(meta.id); if (n < 1) return toast('تعذّر فتح الملف'); let mode = 'take';
+  if (!only()) return; const n = await ensurePdf(meta); if (n < 1) return toast('تعذّر فتح الملف'); let mode = 'take';
   const inp = h('input', { class: 'field', inputmode: 'text', placeholder: 'مثال: 1-3، 5', 'aria-label': 'أرقام الصفحات', dir: 'ltr' }), seg = h('div', { class: 'chips wrap' }), hint = h('p', { class: 'hint' }), go = h('button', { class: 'btn primary', type: 'button', onclick: run });
   const M = { take: ['استخراج صفحات', 'اكتب الصفحات التي تريدها بملف جديد، وبالترتيب الذي تكتبه.', 'استخراج'], drop: ['حذف صفحات', 'اكتب الصفحات التي تريد إزالتها. الملف الأصلي يبقى كما هو.', 'حذف وحفظ كملف جديد'], every: ['تقسيم متساوٍ', 'اكتب عدد الصفحات في كل ملف.', 'تقسيم'] };
   const draw = () => { seg.replaceChildren(...Object.entries(M).map(([k, v]) => h('button', { type: 'button', class: 'chip' + (mode === k ? ' on' : ''), onclick: () => { mode = k; inp.value = ''; draw(); } }, v[0]))); hint.textContent = `${M[mode][1]} عدد صفحات الملف: ${n}.`; go.textContent = M[mode][2]; inp.placeholder = mode === 'every' ? 'مثال: 5' : 'مثال: 1-3، 5'; };
