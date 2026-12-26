@@ -1,8 +1,8 @@
 // رسوم الواجهة: السلة مع الحلقة، والروبوت، والموجات. كلها SVG خفيفة، والحركة بالتحويل والشفافية فقط
 import { h } from './util.js';
 const svg = (box, cls, body) => `<svg class="art ${cls}" viewBox="${box}" aria-hidden="true">${body}</svg>`;
-const star = (x, y, r, c, d) => `<path class="tw" style="animation-delay:${d}s;transform-origin:${x}px ${y}px" fill="${c}" d="M${x} ${y - r}Q${x + r * .16} ${y - r * .16} ${x + r} ${y}Q${x + r * .16} ${y + r * .16} ${x} ${y + r}Q${x - r * .16} ${y + r * .16} ${x - r} ${y}Q${x - r * .16} ${y - r * .16} ${x} ${y - r}z"/>`;
-const tile = (x, y, a, d, body) => `<g transform="translate(${x} ${y}) rotate(${a})"><g class="fl" style="animation-delay:${d}s"><rect x="-19" y="-19" width="38" height="38" rx="9" fill="url(#hT)" stroke="#8f7bff" stroke-width="1.4"/><g fill="none" stroke="#d9d0ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</g></g></g>`;
+const star = (x, y, r, c, d) => `<path class="tw" style="animation-delay:${(d * .35).toFixed(2)}s;transform-origin:${x}px ${y}px" fill="${c}" d="M${x} ${y - r}Q${x + r * .16} ${y - r * .16} ${x + r} ${y}Q${x + r * .16} ${y + r * .16} ${x} ${y + r}Q${x - r * .16} ${y + r * .16} ${x - r} ${y}Q${x - r * .16} ${y - r * .16} ${x} ${y - r}z"/>`;
+const tile = (x, y, a, d, body) => `<g transform="translate(${x} ${y}) rotate(${a})"><g class="fl" style="animation-delay:${(d * .35).toFixed(2)}s"><rect x="-19" y="-19" width="38" height="38" rx="9" fill="url(#hT)" stroke="#8f7bff" stroke-width="1.4"/><g fill="none" stroke="#d9d0ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</g></g></g>`;
 const RING = 'M52 212C40 176 118 140 204 122S352 104 358 136 280 206 196 226 62 242 52 212z';
 export function hero() {
   const ring = part => `<g clip-path="url(#h${part})"><path d="${RING}" fill="none" stroke="#7a3cff" stroke-width="15" opacity=".22"/><path d="${RING}" fill="none" stroke="url(#hR)" stroke-width="7"/><path d="${RING}" fill="none" stroke="#f0e2ff" stroke-width="2" opacity=".85"/><path class="run" d="${RING}" pathLength="100" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-dasharray="7 93"/></g>`;
