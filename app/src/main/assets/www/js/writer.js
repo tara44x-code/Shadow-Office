@@ -1,4 +1,5 @@
 // محرر المستندات
+import { tr, raw, en, dir as DIR } from './i18n.js';
 import { h, ib, icon, sheet, menu, toast, ask, $$, $, clean, debounce, exportFile, printHtml, safeName, esc } from './util.js';
 import { getBody, put } from './db.js';
 import { askUi } from './ask.js';
@@ -15,7 +16,7 @@ export async function openWriter(meta, nav) {
   const body = await getBody(meta.id) || { html: '', dir: 'rtl' };
   const ed = h('article', { class: 'paper edit', contenteditable: 'true', dir: body.dir, role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'نص المستند', spellcheck: 'false', 'data-ph': 'اكتب هنا…' });
   ed.innerHTML = body.html || '<p><br></p>';
-  const title = h('button', { class: 'title', type: 'button', onclick: rename }, meta.name), stat = h('small', { class: 'stat' });
+  const title = h('button', { class: 'title', type: 'button', onclick: rename }, raw(meta.name)), stat = h('small', { class: 'stat' });
   const cmd = (c, v) => { ed.focus(); document.execCommand('styleWithCSS', false, true); document.execCommand(c, false, v); if (/List$/.test(c)) unnest(); state(); changed(); };
   // المتصفح يضع القائمة داخل فقرة أحياناً، وهذا هيكل غير صالح
   const keepSel = fn => { const s = getSelection(), a = [s.anchorNode, s.anchorOffset, s.focusNode, s.focusOffset]; fn(); if (a[0]?.isConnected && a[2]?.isConnected) s.setBaseAndExtent(...a); };
@@ -35,10 +36,10 @@ export async function openWriter(meta, nav) {
   const root = h('main', { class: 'editor' }, h('header', { class: 'bar' }, ib('back', 'رجوع', () => nav.back()), h('div', { class: 'ttl' }, title, stat), ib('book', 'وضع القراءة', async () => { await flush(); nav.go('read', meta.id); }), ib('search', 'بحث واستبدال', find), ib('share', 'مشاركة', share), ib('more', 'المزيد', more)), scroller, bar);
 
   let dirty = false, saving = Promise.resolve();
-  const save = () => { if (!dirty) return saving; dirty = false; meta.t = Date.now(); meta.pv = ed.textContent.replace(/\s+/g, ' ').trim().slice(0, 90); return saving = put(meta, { html: ed.innerHTML, dir: ed.dir }).then(count, () => { dirty = true; stat.textContent = 'لم يُحفظ! المساحة ممتلئة'; }); };
+  const save = () => { if (!dirty) return saving; dirty = false; meta.t = Date.now(); meta.pv = ed.textContent.replace(/\s+/g, ' ').trim().slice(0, 90); return saving = put(meta, { html: ed.innerHTML, dir: ed.dir }).then(count, () => { dirty = true; stat.textContent = tr('لم يُحفظ! المساحة ممتلئة'); }); };
   const lazy = debounce(save, 500), flush = () => { lazy.cancel(); return save(); };
-  const changed = () => { dirty = true; stat.textContent = 'يحفظ…'; lazy(); };
-  const count = () => { const w = ed.textContent.trim().split(/\s+/).filter(Boolean).length; stat.textContent = `${w} كلمة، محفوظ`; };
+  const changed = () => { dirty = true; stat.textContent = tr('يحفظ…'); lazy(); };
+  const count = () => { const w = ed.textContent.trim().split(/\s+/).filter(Boolean).length; stat.textContent = tr(`${w} كلمة، محفوظ`); };
   ed.addEventListener('input', () => { if (!ed.firstChild) ed.innerHTML = '<p><br></p>'; changed(); });
   ed.addEventListener('paste', e => { e.preventDefault(); const d = e.clipboardData, x = d.getData('text/html'); if (x) document.execCommand('insertHTML', false, clean(x)); else document.execCommand('insertText', false, d.getData('text/plain')); });
   ed.addEventListener('click', e => { if (e.target.tagName === 'IMG') imgMenu(e.target); });
@@ -76,9 +77,9 @@ export async function openWriter(meta, nav) {
     if ($('.find', root)) return $('.find', root).remove();
     const a = h('input', { class: 'field', placeholder: 'ابحث', 'aria-label': 'ابحث' }), b = h('input', { class: 'field', placeholder: 'استبدل بـ', 'aria-label': 'استبدل بـ' }), o = h('output', {}); let at = -1;
     const hits = () => { const q = a.value.toLowerCase(), r = []; if (!q) return r; const w = document.createTreeWalker(ed, 4); while (w.nextNode()) { const s = w.currentNode.data.toLowerCase(); let i = -1; while ((i = s.indexOf(q, i + 1)) >= 0) r.push([w.currentNode, i]); } return r; };
-    const next = () => { const x = hits(); if (!x.length) { o.textContent = a.value ? 'لا نتائج' : ''; return; } at = (at + 1) % x.length; const [n, i] = x[at], r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + a.value.length); const s = getSelection(); s.removeAllRanges(); s.addRange(r); n.parentElement.scrollIntoView({ block: 'center' }); o.textContent = `${at + 1} من ${x.length}`; };
-    const all = () => { const x = hits(), L = a.value.length; let end = null, last = Infinity, k = 0; for (const [n, i] of x.reverse()) { if (n === end && i + L > last) continue; n.replaceData(i, L, b.value); end = n; last = i; k++; } o.textContent = `استُبدل ${k}`; if (k) changed(); };
-    a.oninput = () => { at = -1; o.textContent = a.value ? hits().length + ' نتيجة' : ''; };
+    const next = () => { const x = hits(); if (!x.length) { o.textContent = tr(a.value ? 'لا نتائج' : ''); return; } at = (at + 1) % x.length; const [n, i] = x[at], r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + a.value.length); const s = getSelection(); s.removeAllRanges(); s.addRange(r); n.parentElement.scrollIntoView({ block: 'center' }); o.textContent = tr(`${at + 1} من ${x.length}`); };
+    const all = () => { const x = hits(), L = a.value.length; let end = null, last = Infinity, k = 0; for (const [n, i] of x.reverse()) { if (n === end && i + L > last) continue; n.replaceData(i, L, b.value); end = n; last = i; k++; } o.textContent = tr(`استُبدل ${k}`); if (k) changed(); };
+    a.oninput = () => { at = -1; o.textContent = tr(a.value ? hits().length + ' نتيجة' : ''); };
     scroller.before(h('form', { class: 'find', onsubmit: e => { e.preventDefault(); next(); } }, a, h('button', { class: 'btn', type: 'submit' }, 'التالي'), b, h('button', { class: 'btn', type: 'button', onclick: all }, 'استبدال الكل'), o)); a.focus();
   }
   const exp = (k, s) => async () => { await flush(); try { await exportDoc(meta, k, s); } catch (e) { toast('تعذّر التصدير: ' + e.message); } };

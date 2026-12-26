@@ -1,5 +1,7 @@
 // تصدير واستيراد ملفات إكسل و CSV
+import { en } from './i18n.js';
 import { zip, unzip } from './zip.js';
+import { xlsxCharts } from './charts.js';
 import { esc } from './util.js';
 import { evaluator, parseRef, ref, digits } from './formula.js';
 const HD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', M = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main', R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -18,13 +20,15 @@ export function toXlsx(s) {
   }).join('')}</row>`).join('');
   const xfs = xf.map(k => { const [b, bg, al, f] = k.split('|'); let fi = 0; if (bg) { fi = fills.indexOf(bg); if (fi < 0) fi = fills.push(bg) - 1; fi += 2; } return `<xf numFmtId="${NF[f] || 0}" fontId="${b ? 1 : 0}" fillId="${fi}" borderId="0" xfId="0" applyFont="1" applyFill="1" applyNumberFormat="1" applyAlignment="1">${al ? `<alignment horizontal="${al}"/>` : ''}</xf>`; }).join('');
   const w = Object.entries(s.w || {}).sort((a, b) => a[0] - b[0]).map(([c, x]) => `<col min="${+c + 1}" max="${+c + 1}" width="${(x / 7.5).toFixed(1)}" customWidth="1"/>`).join('');
+  const ch = xlsxCharts(s, used(s)[1]);
   return zip({
-    '[Content_Types].xml': HD + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
+    '[Content_Types].xml': HD + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' + (ch?.types || '') + '</Types>',
     '_rels/.rels': HD + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
     'xl/workbook.xml': HD + `<workbook xmlns="${M}" xmlns:r="${R}"><sheets><sheet name="ورقة1" sheetId="1" r:id="rId1"/></sheets><calcPr calcId="0" fullCalcOnLoad="1"/></workbook>`,
     'xl/_rels/workbook.xml.rels': HD + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/styles" Target="styles.xml"/></Relationships>`,
     'xl/styles.xml': HD + `<styleSheet xmlns="${M}"><fonts count="2"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="11"/><name val="Arial"/></font></fonts><fills count="${fills.length + 2}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fills.map(c => `<fill><patternFill patternType="solid"><fgColor rgb="FF${c.slice(1).toUpperCase()}"/></patternFill></fill>`).join('')}</fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xf.length}">${xfs}</cellXfs></styleSheet>`,
-    'xl/worksheets/sheet1.xml': HD + `<worksheet xmlns="${M}"><sheetViews><sheetView rightToLeft="1" workbookViewId="0"/></sheetViews>${w ? `<cols>${w}</cols>` : ''}<sheetData>${data}</sheetData></worksheet>`,
+    'xl/worksheets/sheet1.xml': HD + `<worksheet xmlns="${M}"><sheetViews><sheetView rightToLeft="${en ? 0 : 1}" workbookViewId="0"/></sheetViews>${w ? `<cols>${w}</cols>` : ''}<sheetData>${data}</sheetData>${ch ? `<drawing xmlns:r="${R}" r:id="rId1"/>` : ''}</worksheet>`,
+    ...(ch?.files || {}),
   });
 }
 export async function fromXlsx(buf) {

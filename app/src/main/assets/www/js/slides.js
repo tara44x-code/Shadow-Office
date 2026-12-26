@@ -1,4 +1,5 @@
 // محرر العروض التقديمية ووضع العرض
+import { tr, raw, en, dir as DIR } from './i18n.js';
 import { h, ib, icon, sheet, menu, toast, ask, debounce, exportFile, printHtml, safeName, layers, esc, Native, $, $$ } from './util.js';
 import { getBody, put } from './db.js';
 import { EFFECTS, effectOf } from './filters.js';
@@ -9,7 +10,7 @@ export const SW = 960, SH = 540;
 export const THEMES = [['paper', 'ورق', '#ffffff', '#1c1d1a', '#80632f'], ['night', 'ليلي', '#171916', '#f0f1ea', '#dfee4e'], ['navy', 'كحلي', '#14233d', '#f3f6fb', '#ffb547'], ['green', 'أخضر', '#123d2d', '#f1f7f2', '#f3cf6b'], ['rose', 'وردي', '#fbeef0', '#4a1f2b', '#b5475a'], ['sky', 'سماوي', '#e9f3fb', '#17324d', '#1f6fb2'], ['wine', 'عنابي', '#47172a', '#fdf3f5', '#f0b98d']].map(([id, name, bg, ink, acc]) => ({ id, name, bg, ink, acc }));
 export const themeOf = d => THEMES.find(t => t.id === d.theme) || THEMES[0];
 export const col = (c, t) => c === 'acc' ? t.acc : !c || c === 'ink' ? t.ink : c;
-const T = (x, y, w, hh, s, v, o = {}) => ({ k: 't', x, y, w, h: hh, s, v, ...o }), R = (x, y, w, hh, c = 'acc') => ({ k: 'r', x, y, w, h: hh, c });
+const T = (x, y, w, hh, s, v, o = {}) => ({ k: 't', x, y, w, h: hh, s, v: tr(v), ...(en ? { dir: 'ltr' } : {}), ...o }), R = (x, y, w, hh, c = 'acc') => ({ k: 'r', x, y, w, h: hh, c });
 export const LAYOUTS = [
   ['عنوان', () => [R(400, 330, 160, 6), T(80, 180, 800, 130, 60, 'عنوان العرض', { b: 1, al: 'center' }), T(80, 355, 800, 60, 26, 'اسمك أو التاريخ', { al: 'center' })]],
   ['نقاط', () => [T(60, 40, 840, 80, 42, 'عنوان الشريحة', { b: 1 }), R(780, 122, 120, 5), T(60, 155, 840, 330, 28, 'النقطة الأولى\nالنقطة الثانية\nالنقطة الثالثة', { ul: 1 })]],
@@ -17,6 +18,8 @@ export const LAYOUTS = [
   ['اقتباس', () => [R(860, 150, 8, 220), T(90, 150, 740, 170, 40, 'اكتب الاقتباس هنا', { i: 1 }), T(90, 330, 740, 50, 24, 'اسم القائل', { c: 'acc' })]],
   ['فارغة', () => []],
 ];
+// بالإنكليزية تنعكس القوالب لأن القراءة من اليسار
+if (en) for (const l of LAYOUTS) { const f = l[1]; l[1] = () => f().map(e => ({ ...e, x: SW - e.x - e.w })); }
 export const newDeck = () => ({ theme: 'night', fx: 'slide', slides: [{ els: LAYOUTS[0][1]() }] });
 
 export function render(d, s) {
@@ -41,13 +44,13 @@ export async function exportSlides(meta, kind, share) {
 
 export async function openSlides(meta, nav) {
   let d = await getBody(meta.id) || newDeck(), at = 0, sel = -1, undo = [], redo = [], editing = false;
-  const title = h('button', { class: 'title', type: 'button', onclick: rename }, meta.name), stat = h('small', { class: 'stat' }, 'محفوظ');
+  const title = h('button', { class: 'title', type: 'button', onclick: rename }, raw(meta.name)), stat = h('small', { class: 'stat' }, 'محفوظ');
   const stage = h('div', { class: 'sl-stage' }), strip = h('div', { class: 'sl-strip' }), bar = h('div', { class: 'tools', role: 'toolbar', 'aria-label': 'أدوات العرض' });
   const root = h('main', { class: 'editor slides' }, h('header', { class: 'bar' }, ib('back', 'رجوع', () => nav.back()), h('div', { class: 'ttl' }, title, stat), ib('play', 'بدء العرض', async () => { await flush(); present(d, at); }), ib('share', 'مشاركة', share), ib('more', 'المزيد', more)), stage, strip, bar);
   const cur = () => d.slides[at], el = () => cur().els[sel];
   let changed = false, saving = Promise.resolve();
-  const save = () => { if (!changed) return saving; changed = false; meta.t = Date.now(); meta.pv = d.slides.flatMap(s => s.els).filter(x => x.k === 't').map(x => x.v).join(' ').replace(/\s+/g, ' ').slice(0, 90); return saving = put(meta, d).then(() => { stat.textContent = `${d.slides.length} شرائح، محفوظ`; }, () => { changed = true; stat.textContent = 'لم يُحفظ! المساحة ممتلئة'; }); };
-  const lazy = debounce(save, 500), flush = () => { endEdit(); lazy.cancel(); return save(); }, dirty = () => { changed = true; stat.textContent = 'يحفظ…'; lazy(); };
+  const save = () => { if (!changed) return saving; changed = false; meta.t = Date.now(); meta.pv = d.slides.flatMap(s => s.els).filter(x => x.k === 't').map(x => x.v).join(' ').replace(/\s+/g, ' ').slice(0, 90); return saving = put(meta, d).then(() => { stat.textContent = tr(`${d.slides.length} شرائح، محفوظ`); }, () => { changed = true; stat.textContent = tr('لم يُحفظ! المساحة ممتلئة'); }); };
+  const lazy = debounce(save, 500), flush = () => { endEdit(); lazy.cancel(); return save(); }, dirty = () => { changed = true; stat.textContent = tr('يحفظ…'); lazy(); };
   const snap = () => { undo.push(JSON.stringify(d)); if (undo.length > 30) undo.shift(); redo.length = 0; };
   const hist = (a, b) => { endEdit(); if (!a.length) return toast('لا يوجد شيء'); b.push(JSON.stringify(d)); d = JSON.parse(a.pop()); at = Math.min(at, d.slides.length - 1); sel = -1; draw(); dirty(); };
   const act = fn => () => { endEdit(); snap(); fn(); draw(); dirty(); };
@@ -98,7 +101,7 @@ export async function openSlides(meta, nav) {
   function share() { menu('مشاركة ' + meta.name, [['slide', 'ملف باوربوينت', exp('pptx', true)], ['pdf', 'PDF (احفظه من نافذة الطباعة ثم شاركه)', exp('pdf')]]); }
   function more() { menu(meta.name, [['spark', 'اطلب من كلود', async () => { await flush(); askUi(meta); }], ['save', 'حفظ كملف باوربوينت', exp('pptx')], ['pdf', 'طباعة أو حفظ PDF', exp('pdf')], ['share', 'مشاركة ملف باوربوينت', exp('pptx', true)], ['edit', 'إعادة التسمية', rename]]); }
   const vis = () => document.hidden && flush(), res = () => { if (!editing) drawStage(); };
-  return { root, mounted() { document.addEventListener('visibilitychange', vis); addEventListener('resize', res); draw(); stat.textContent = `${d.slides.length} شرائح، محفوظ`; }, async leave() { document.removeEventListener('visibilitychange', vis); removeEventListener('resize', res); await flush(); } };
+  return { root, mounted() { document.addEventListener('visibilitychange', vis); addEventListener('resize', res); draw(); stat.textContent = tr(`${d.slides.length} شرائح، محفوظ`); }, async leave() { document.removeEventListener('visibilitychange', vis); removeEventListener('resize', res); await flush(); } };
 }
 
 export function present(d, at = 0) {

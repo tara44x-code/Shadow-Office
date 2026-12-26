@@ -1,4 +1,5 @@
 // اطلب من كلود: يكتب المستخدم طلبه، ينتقل إلى تطبيق كلود باشتراكه، ثم يرجع الجواب بالنسخ ويتحول إلى ملف
+import { tr, raw, en } from './i18n.js';
 import { h, ib, icon, sheet, toast, esc, clean, layers, Native } from './util.js';
 import { settings as S, setS, getBody, put } from './db.js';
 import { LAYOUTS, THEMES, newDeck } from './slides.js';
@@ -10,7 +11,20 @@ const FORMAT = {
   sheet: `بعد السطر الأول اكتب الجدول بصيغة CSV: الصف الأول عناوين الأعمدة، والفاصلة بين الخلايا، والأرقام بلا فواصل آلاف وبلا عملة. استخدم معادلات إكسل بالإنجليزية تبدأ بـ = للمجاميع والحسابات، مثل =SUM(B2:B9)، وضع أي خلية فيها فاصلة بين علامتي تنصيص. الدوال المتاحة: SUM, AVERAGE, MIN, MAX, COUNT, COUNTA, MEDIAN, IF, IFERROR, ROUND, INT, ABS, MOD, AND, OR, NOT, COUNTIF, SUMIF, VLOOKUP, CONCAT, TODAY.`,
   slide: `بعد السطر الأول اكتب سطر theme: واحداً من (${THEMES.map(t => t.id).join(', ')})، ثم الشرائح يفصل بينها سطر فيه --- فقط. الشريحة الأولى: # عنوان العرض ثم سطر فرعي. باقي الشرائح: ## عنوان ثم نقاط قصيرة تبدأ بـ - (ست نقاط كحد أقصى). للمقارنة ضع |||  في سطر وحده بين العمودين. للاقتباس استخدم > ثم سطر اسم القائل. لا تضع صوراً ولا جداول.`,
 };
+const MINE_EN = 'Request from the Shadow Office app', FORMAT_EN = {
+  doc: `After the first line, write the document in Markdown: # headings, **bold**, *italic*, lists, | tables and > quotes.`,
+  sheet: `After the first line, write the sheet as CSV: the first row holds the column headers, commas between cells, numbers without thousands separators or currency. Use Excel formulas starting with = for totals and calculations, such as =SUM(B2:B9), and put any cell that contains a comma in double quotes. Available functions: SUM, AVERAGE, MIN, MAX, COUNT, COUNTA, MEDIAN, IF, IFERROR, ROUND, INT, ABS, MOD, AND, OR, NOT, COUNTIF, SUMIF, VLOOKUP, CONCAT, TODAY.`,
+  slide: `After the first line, write a theme: line with one of (${THEMES.map(t => t.id).join(', ')}), then the slides, separated by a line with only ---. First slide: # presentation title, then a subtitle line. Other slides: ## title, then short points starting with - (six at most). For a comparison put ||| on its own line between the two columns. For a quote use >, then a line with who said it. No images or tables.`,
+};
 export function prompt(kind, want, src) {
+  if (en) return `${MINE_EN}
+
+What I want: ${want.trim()}
+
+Write the answer as text in this chat, and do not create a file or an artifact. Put the whole answer inside one text code block (\`\`\`) with nothing before or after it. The first line inside it must be exactly:
+#${TAG} ${kind} | short title for the file
+${FORMAT_EN[kind]}
+If there is information you do not know, leave [ ] in its place and do not make it up.${src ? `\n\nThis is the content of my current file “${src.name}”. Return the whole file after the changes:\n<<<\n${src.text}\n>>>` : ''}`;
   return `${MINE}
 
 المطلوب: ${want.trim()}
@@ -46,7 +60,7 @@ export function mdToDeck(md) {
     let els; if (rest.length && rest.every((x, i) => x.startsWith('>') || i === rest.length - 1) && rest[0].startsWith('>')) { els = LAYOUTS[3][1](); els[1].v = rest.filter(x => x.startsWith('>')).map(x => plain(x.replace(/^>\s*/, ''))).join('\n'); els[1].s = fit(1, 740, 170, [els[1].v.length]); els[2].v = rest.filter(x => !x.startsWith('>')).map(plain).join(' '); }
     else if (first || (/^#\s/.test(hd || '') && rest.length < 2)) { els = LAYOUTS[0][1](); els[1].v = title || plain(rest.shift() || ''); els[1].s = els[1].v.length > 34 ? 42 : els[1].v.length > 22 ? 50 : 60; els[2].v = rest.map(plain).join('\n'); }
     else { const k = rest.findIndex(x => /^\|{2,}$/.test(x)), body = a => a.map(plain); if (k >= 0) { els = LAYOUTS[2][1](); els[0].v = title; const a = body(rest.slice(0, k)), b = body(rest.slice(k + 1)); els[1].v = a.join('\n'); els[2].v = b.join('\n'); els[1].s = els[2].s = Math.min(fit(1, 370, 340, a.map(x => x.length)), fit(1, 370, 340, b.map(x => x.length))); } else { els = LAYOUTS[1][1](); els[0].v = title; const a = body(rest); els[2].v = a.join('\n'); els[2].s = fit(1, 800, 330, a.map(x => x.length)); if (a.length === 1 && a[0].length > 60) els[2].ul = 0; } if (els[0].v.length > 38) els[0].s = 32; }
-    for (const e of els) if (e.k === 't' && ltr(e.v)) { e.dir = 'ltr'; } d.slides.push({ els: els.filter(e => e.k !== 't' || e.v) });
+    for (const e of els) if (e.k === 't') { if (ltr(e.v)) e.dir = 'ltr'; else delete e.dir; } d.slides.push({ els: els.filter(e => e.k !== 't' || e.v) });
   }
   return d.slides.length ? d : newDeck();
 }
@@ -56,8 +70,8 @@ export function csvToSheet(t) {
 }
 // يرجع {kind, name, body} أو null إذا لم يكن النص جواباً لنا
 export function parseAnswer(text) {
-  if (!text || text.includes(MINE)) return null; const m = new RegExp(`#?\\s*${TAG}\\s+(doc|sheet|slide)\\s*(?:\\|\\s*(.*))?$`, 'mi').exec(text); if (!m) return null;
-  let b = text.slice(m.index + m[0].length).replace(/^\s*\n/, ''); const f = b.search(/^\s*```\s*$/m); if (f >= 0) b = b.slice(0, f); b = b.replace(/^\s*#\s*END\s*$/m, '').trim(); if (!b) return null; const kind = m[1].toLowerCase(), name = (m[2] || '').replace(/[`*#]/g, '').trim().slice(0, 80) || KN[kind] + ' من كلود';
+  if (!text || text.includes(MINE) || text.includes(MINE_EN)) return null; const m = new RegExp(`#?\\s*${TAG}\\s+(doc|sheet|slide)\\s*(?:\\|\\s*(.*))?$`, 'mi').exec(text); if (!m) return null;
+  let b = text.slice(m.index + m[0].length).replace(/^\s*\n/, ''); const f = b.search(/^\s*```\s*$/m); if (f >= 0) b = b.slice(0, f); b = b.replace(/^\s*#\s*END\s*$/m, '').trim(); if (!b) return null; const kind = m[1].toLowerCase(), name = (m[2] || '').replace(/[`*#]/g, '').trim().slice(0, 80) || tr(KN[kind]) + tr('x من كلود').slice(1);
   return { kind, name, body: build(kind, b) };
 }
 const dirOf = t => (t.match(/[\u0600-\u06ff]/g) || []).length * 2 >= (t.match(/[a-z]/gi) || []).length ? 'rtl' : 'ltr';
@@ -85,21 +99,21 @@ const send = p => {
 export function askUi(file) {
   let kind = file ? file.type : 'doc'; const ta = h('textarea', { class: 'field area', rows: 5, 'aria-label': 'طلبك', placeholder: file ? 'اكتب ماذا يفعل كلود بهذا الملف' : 'اكتب ماذا تريد بالتفصيل' }), kinds = h('div', { class: 'chips wrap' }), hist = h('div', {});
   const draw = () => { kinds.replaceChildren(...Object.entries(KN).map(([k, t]) => h('button', { type: 'button', class: 'chip' + (k === kind ? ' on' : ''), onclick: () => { kind = k; draw(); } }, t))); };
-  const past = () => { const L = file ? [] : S.asks || []; hist.replaceChildren(...(L.length ? [h('h3', {}, 'طلباتك السابقة'), h('div', { class: 'toc' }, L.map(x => h('div', { class: 'vrow' }, h('button', { type: 'button', onclick: () => { ta.value = x.want; kind = x.kind; draw(); ta.focus(); } }, h('span', { class: 'clip2' }, x.want), h('small', {}, KN[x.kind])), ib('x', 'حذف من السجل', () => { setS({ asks: S.asks.filter(y => y !== x) }); past(); }))))] : [])); };
+  const past = () => { const L = file ? [] : S.asks || []; hist.replaceChildren(...(L.length ? [h('h3', {}, 'طلباتك السابقة'), h('div', { class: 'toc' }, L.map(x => h('div', { class: 'vrow' }, h('button', { type: 'button', onclick: () => { ta.value = x.want; kind = x.kind; draw(); ta.focus(); } }, h('span', { class: 'clip2' }, raw(x.want)), h('small', {}, KN[x.kind])), ib('x', 'حذف من السجل', () => { setS({ asks: S.asks.filter(y => y !== x) }); past(); }))))] : [])); };
   const go = async () => { const want = ta.value.trim(); if (!want) return ta.focus(); let src; if (file) { const text = await fileText(file); if (text.length > 120000) return toast('الملف أطول من أن يُرسل كنص. قسّمه أولاً'); src = { name: file.name, text }; } close(); send({ kind, want, text: prompt(kind, want, src), from: file?.name }); };
   const close = sheet(file ? 'اطلب من كلود: ' + file.name : 'اطلب من كلود', !file && kinds, ta, h('button', { class: 'btn primary wide2', type: 'button', onclick: go }, 'إرسال إلى كلود'), h('p', { class: 'hint' }, file ? 'يُرسل نص الملف مع طلبك إلى تطبيق كلود، والنتيجة ترجع كملف جديد ويبقى ملفك كما هو.' : 'يفتح تطبيق كلود وطلبك جاهز. اضغط إرسال، ثم نسخ الجواب، ثم ارجع إلى هنا.'), hist);
   if (!file) { draw(); past(); } setTimeout(() => ta.focus(), 60);
 }
 export function askCard() {
   const p = S.ask; if (!p || Date.now() - p.t > 864e5) return h('button', { type: 'button', class: 'askbar', onclick: () => askUi() }, h('i', { html: icon('spark') }), h('span', {}, h('b', {}, 'اطلب من كلود'), h('small', {}, 'اكتب ما تريد، ويرجع لك ملفاً جاهزاً')));
-  return h('section', { class: 'askwait' }, h('b', {}, 'بانتظار جواب كلود'), h('p', { class: 'clip2' }, p.want), h('p', { class: 'hint' }, 'انسخ الجواب من كلود وارجع إلى هنا.'), h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: () => take(true) }, 'لصق الجواب'), h('button', { class: 'btn', type: 'button', onclick: () => { Native ? Native.copy(p.text) : navigator.clipboard?.writeText(p.text); toast('نُسخ الطلب'); } }, 'نسخ الطلب'), h('button', { class: 'btn', type: 'button', onclick: () => { setS({ ask: null }); refresh(); } }, 'إلغاء')));
+  return h('section', { class: 'askwait' }, h('b', {}, 'بانتظار جواب كلود'), h('p', { class: 'clip2' }, raw(p.want)), h('p', { class: 'hint' }, 'انسخ الجواب من كلود وارجع إلى هنا.'), h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: () => take(true) }, 'لصق الجواب'), h('button', { class: 'btn', type: 'button', onclick: () => { Native ? Native.copy(p.text) : navigator.clipboard?.writeText(p.text); toast('نُسخ الطلب'); } }, 'نسخ الطلب'), h('button', { class: 'btn', type: 'button', onclick: () => { setS({ ask: null }); refresh(); } }, 'إلغاء')));
 }
 const mark = t => t.length + ':' + [...t.slice(0, 400), ...t.slice(-400)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 7);
-export async function open(a) { const from = S.ask?.from, m = await create(a.kind, from ? `${from} (كلود)` : a.name, a.body); setS({ ask: null }); await nav.go(m.type, m.id); toast('راجع المعلومات والأرقام قبل استخدامها'); return m; }
+export async function open(a) { const from = S.ask?.from, m = await create(a.kind, from ? from + tr('x (كلود)').slice(1) : a.name, a.body); setS({ ask: null }); await nav.go(m.type, m.id); toast('راجع المعلومات والأرقام قبل استخدامها'); return m; }
 export async function take(byHand) {
   const p = S.ask; if (!p && !byHand) return; let t = ''; try { t = Native ? Native.clip() : await navigator.clipboard.readText(); } catch { /* رُفض الإذن */ }
   const a = parseAnswer(t);
-  if (byHand) { if (a) return open(a); if (!t.trim() || t.includes(MINE)) return toast('انسخ جواب كلود أولاً، ثم ارجع واضغط لصق'); return open({ kind: p?.kind || 'doc', name: (p?.want || 'من كلود').slice(0, 50), body: build(p?.kind || 'doc', t.replace(/^\s*```\w*\s*$/gm, '')) }); }
+  if (byHand) { if (a) return open(a); if (!t.trim() || t.includes(MINE) || t.includes(MINE_EN)) return toast('انسخ جواب كلود أولاً، ثم ارجع واضغط لصق'); return open({ kind: p?.kind || 'doc', name: (p?.want || tr('من كلود')).slice(0, 50), body: build(p?.kind || 'doc', t.replace(/^\s*```\w*\s*$/gm, '')) }); }
   if (!a) return; const k = mark(t); if (S.askSeen === k || layers.length) return; setS({ askSeen: k });
-  const close = sheet('الجواب جاهز', h('p', {}, h('b', {}, a.name)), h('p', { class: 'hint' }, `${KN[a.kind]} من كلود`), h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: () => { close(); open(a); } }, 'فتح الملف'), h('button', { class: 'btn', type: 'button', onclick: () => close() }, 'لاحقاً')));
+  const close = sheet('الجواب جاهز', h('p', {}, h('b', {}, raw(a.name))), h('p', { class: 'hint' }, tr(KN[a.kind]) + tr('x من كلود').slice(1)), h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: () => { close(); open(a); } }, 'فتح الملف'), h('button', { class: 'btn', type: 'button', onclick: () => close() }, 'لاحقاً')));
 }

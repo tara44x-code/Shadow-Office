@@ -36,6 +36,7 @@ public class SpeakService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
+        T.load(this);
         live = this;
         Narrator n = Narrator.get(this);
         session = new MediaSession(this, "ShadowOffice");
@@ -50,7 +51,7 @@ public class SpeakService extends Service {
         });
         session.setActive(true);
         if (Build.VERSION.SDK_INT >= 26) {
-            NotificationChannel ch = new NotificationChannel("read", "القراءة بصوت", NotificationManager.IMPORTANCE_LOW);
+            NotificationChannel ch = new NotificationChannel("read", T.r("القراءة بصوت"), NotificationManager.IMPORTANCE_LOW);
             ch.setShowBadge(false);
             getSystemService(NotificationManager.class).createNotificationChannel(ch);
         }
@@ -74,9 +75,9 @@ public class SpeakService extends Service {
         session.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_STOP)
             .setState(n.playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1).build());
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, "read") : new Notification.Builder(this);
-        b.setSmallIcon(R.drawable.ic_read).setContentTitle(n.title).setContentText(n.playing ? "يقرأ الآن" : "متوقف مؤقتاً").setShowWhen(false).setOngoing(n.playing).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PUBLIC)
+        b.setSmallIcon(R.drawable.ic_read).setContentTitle(n.title).setContentText(n.playing ? T.r("يقرأ الآن") : T.r("متوقف مؤقتاً")).setShowWhen(false).setOngoing(n.playing).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(PendingIntent.getActivity(this, 1, new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE))
-            .addAction(act(android.R.drawable.ic_media_previous, "السابق", "prev")).addAction(act(n.playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play, n.playing ? "إيقاف مؤقت" : "تشغيل", "toggle")).addAction(act(android.R.drawable.ic_media_next, "التالي", "next")).addAction(act(android.R.drawable.ic_menu_close_clear_cancel, "إنهاء", "stop"))
+            .addAction(act(android.R.drawable.ic_media_previous, T.r("السابق"), "prev")).addAction(act(n.playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play, n.playing ? T.r("إيقاف مؤقت") : T.r("تشغيل"), "toggle")).addAction(act(android.R.drawable.ic_media_next, T.r("التالي"), "next")).addAction(act(android.R.drawable.ic_menu_close_clear_cancel, T.r("إنهاء"), "stop"))
             .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0, 1, 2));
         if (Build.VERSION.SDK_INT >= 29) startForeground(7, b.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK); else startForeground(7, b.build());
     }

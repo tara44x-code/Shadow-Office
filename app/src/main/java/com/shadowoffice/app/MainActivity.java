@@ -81,6 +81,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        T.load(this);
         root = new FrameLayout(this);
         web = new WebView(this);
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
@@ -292,7 +293,7 @@ public class MainActivity extends Activity {
                     if (keep) try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION); linked = true; } catch (SecurityException ignored) { }
                     if (!linked) { // الإذن مؤقت، فنحتفظ بنسخة داخل التطبيق
                         String id = "l" + Long.toString(System.currentTimeMillis(), 36);
-                        say("ينسخ الملف…");
+                        say(T.r("ينسخ الملف…"));
                         try (InputStream in = getContentResolver().openInputStream(u); OutputStream out = new FileOutputStream(lib.local(id))) { Library.pipe(in, out); }
                         catch (IOException e) { lib.local(id).delete(); throw e; }
                         o.put("uri", "local:" + id);
@@ -304,7 +305,7 @@ public class MainActivity extends Activity {
                 }
                 incomingName = o.toString();
                 js("window.appReady&&appIncoming()");
-            } catch (Exception e) { say("تعذّر فتح الملف"); }
+            } catch (Exception e) { say(T.r("تعذّر فتح الملف")); }
         }).start();
     }
 
@@ -346,11 +347,11 @@ public class MainActivity extends Activity {
             pending = null;
             pendingFile = null;
             if (result != RESULT_OK || d == null || d.getData() == null) return;
-            if (b == null && file == null) { say("لم يُحفظ الملف، حاول مرة ثانية"); return; }
+            if (b == null && file == null) { say(T.r("لم يُحفظ الملف، حاول مرة ثانية")); return; }
             final Uri u = d.getData();
             new Thread(() -> {
-                try (OutputStream o = getContentResolver().openOutputStream(u)) { if (file != null) try (InputStream in = new FileInputStream(file)) { Library.pipe(in, o); } else o.write(b); say("تم حفظ الملف"); }
-                catch (Exception e) { say("تعذّر حفظ الملف"); }
+                try (OutputStream o = getContentResolver().openOutputStream(u)) { if (file != null) try (InputStream in = new FileInputStream(file)) { Library.pipe(in, o); } else o.write(b); say(T.r("تم حفظ الملف")); }
+                catch (Exception e) { say(T.r("تعذّر حفظ الملف")); }
             }).start();
         }
     }
@@ -382,6 +383,8 @@ public class MainActivity extends Activity {
 
     /** الدوال المتاحة للواجهة */
     public class Bridge {
+        @JavascriptInterface public String lang() { return getResources().getConfiguration().getLocales().get(0).getLanguage(); }
+        @JavascriptInterface public void setLang(String l) { T.set(getApplicationContext(), l); }
         @JavascriptInterface public boolean isDark() { return night(); }
         @JavascriptInterface public void setBars(boolean dark) { runOnUiThread(() -> paintBars(dark)); }
         @JavascriptInterface public void keepOn(boolean on) {
@@ -395,7 +398,7 @@ public class MainActivity extends Activity {
                 pending = b;
                 pickAt = SystemClock.elapsedRealtime();
                 try { startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime).putExtra(Intent.EXTRA_TITLE, safe(name)), SAVE); }
-                catch (Exception e) { pending = null; say("لا يوجد مدير ملفات على هذا الجهاز"); }
+                catch (Exception e) { pending = null; say(T.r("لا يوجد مدير ملفات على هذا الجهاز")); }
             });
         }
 
@@ -411,7 +414,7 @@ public class MainActivity extends Activity {
                 Intent i = new Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 i.setClipData(ClipData.newRawUri(name, u));
                 runOnUiThread(() -> { pickAt = SystemClock.elapsedRealtime(); startActivity(Intent.createChooser(i, name).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); });
-            } catch (Exception e) { say("تعذّرت المشاركة"); }
+            } catch (Exception e) { say(T.r("تعذّرت المشاركة")); }
         }
 
         @JavascriptInterface public void printHtml(String title, String html, boolean wide) {
@@ -424,7 +427,7 @@ public class MainActivity extends Activity {
                         if (wide) at.setMinMargins(PrintAttributes.Margins.NO_MARGINS);
                         PrintManager pm = (PrintManager) getSystemService(Context.PRINT_SERVICE);
                         try { pm.print(title, v.createPrintDocumentAdapter(title), at.build()); }
-                        catch (Exception e) { say("الطباعة غير متاحة على هذا الجهاز"); }
+                        catch (Exception e) { say(T.r("الطباعة غير متاحة على هذا الجهاز")); }
                     }
                 });
                 printer.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
@@ -452,7 +455,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void speakSample(String voice, String lang, String text) { nar.sample(voice, lang, text); }
         @JavascriptInterface public void voices(String job) { nar.voices(j -> reply(job, j)); }
         @JavascriptInterface public void voiceSettings() {
-            runOnUiThread(() -> { pickAt = SystemClock.elapsedRealtime(); try { startActivity(new Intent("com.android.settings.TTS_SETTINGS")); } catch (Exception e) { try { startActivity(new Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)); } catch (Exception x) { say("افتح إعدادات الجهاز وابحث عن: تحويل النص إلى كلام"); } } });
+            runOnUiThread(() -> { pickAt = SystemClock.elapsedRealtime(); try { startActivity(new Intent("com.android.settings.TTS_SETTINGS")); } catch (Exception e) { try { startActivity(new Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)); } catch (Exception x) { say(T.r("افتح إعدادات الجهاز وابحث عن: تحويل النص إلى كلام")); } } });
         }
         /** blocks: نصوص، أو {pdf, from, to} */
         @JavascriptInterface public void audioMake(String job, String json) {
@@ -473,7 +476,7 @@ public class MainActivity extends Activity {
                 pendingFile = new File(getCacheDir(), "audio.m4a");
                 pickAt = SystemClock.elapsedRealtime();
                 try { startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/mp4").putExtra(Intent.EXTRA_TITLE, safe(name)), SAVE); }
-                catch (Exception e) { pendingFile = null; say("لا يوجد مدير ملفات على هذا الجهاز"); }
+                catch (Exception e) { pendingFile = null; say(T.r("لا يوجد مدير ملفات على هذا الجهاز")); }
             });
         }
 
@@ -514,11 +517,14 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void pdfMake(String job, String out, String parts) { new Thread(() -> reply(job, PdfTools.make(getApplicationContext(), MainActivity.this::pdfIn, lib.local(out), parts))).start(); }
+        @JavascriptInterface public void pdfWords(String job, String id, int page) { new Thread(() -> reply(job, PdfTools.wordsOf(getApplicationContext(), MainActivity.this::pdfIn, id, page))).start(); }
+        @JavascriptInterface public void pdfFind(String job, String id, String q, int from, int to) { new Thread(() -> reply(job, PdfTools.find(getApplicationContext(), MainActivity.this::pdfIn, id, q, from, to))).start(); }
+        @JavascriptInterface public void pdfStamp(String job, String id, String out, String json) { new Thread(() -> reply(job, PdfTools.stamp(getApplicationContext(), MainActivity.this::pdfIn, id, lib.local(out), json))).start(); }
         @JavascriptInterface public void pdfText(String job, String id, int page) { new Thread(() -> reply(job, PdfTools.text(getApplicationContext(), MainActivity.this::pdfIn, id, page))).start(); }
         @JavascriptInterface public int pdfOpen(String id) { return openPdf(id); }
         @JavascriptInterface public void pdfBegin(String id) { closePdf(); pdfFile(id).delete(); }
         @JavascriptInterface public void pdfChunk(String id, String data) {
-            try (OutputStream o = new FileOutputStream(pdfFile(id), true)) { o.write(Base64.decode(data, Base64.DEFAULT)); } catch (IOException e) { say("المساحة ممتلئة"); }
+            try (OutputStream o = new FileOutputStream(pdfFile(id), true)) { o.write(Base64.decode(data, Base64.DEFAULT)); } catch (IOException e) { say(T.r("المساحة ممتلئة")); }
         }
         @JavascriptInterface public void pdfClose() { closePdf(); new Thread(PdfTools::closeText).start(); }
         /** ملف PDF يُقرأ من مكانه */
@@ -530,7 +536,7 @@ public class MainActivity extends Activity {
                 pickJob = job;
                 pickAt = SystemClock.elapsedRealtime();
                 try { startActivityForResult(i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), code); }
-                catch (Exception e) { pickJob = null; reply(job, "[]"); say("لا يوجد مدير ملفات على هذا الجهاز"); }
+                catch (Exception e) { pickJob = null; reply(job, "[]"); say(T.r("لا يوجد مدير ملفات على هذا الجهاز")); }
             });
         }
         @JavascriptInterface public void pickFiles(String job) { pick(job, new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), FILES); }
@@ -558,7 +564,7 @@ public class MainActivity extends Activity {
                     Intent i = new Intent(Intent.ACTION_SEND).setType(name.endsWith(".pdf") ? "application/pdf" : "application/octet-stream").putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     i.setClipData(ClipData.newRawUri(name, u));
                     runOnUiThread(() -> { pickAt = SystemClock.elapsedRealtime(); startActivity(Intent.createChooser(i, name)); });
-                } catch (Exception e) { say("تعذّرت المشاركة"); }
+                } catch (Exception e) { say(T.r("تعذّرت المشاركة")); }
             }).start();
         }
         @JavascriptInterface public void pdfForget(String id) { closePdf(); pdfFile(id).delete(); }

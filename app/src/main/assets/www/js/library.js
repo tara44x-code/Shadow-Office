@@ -1,4 +1,5 @@
 // مكتبة المجلات: الملفات المقروءة من مكانها، المجلدات، السلاسل، والفصل التالي
+import { tr, raw, en } from './i18n.js';
 import { h, ib, icon, menu, sheet, toast, ask, confirmBox, Native } from './util.js';
 import { list, getMeta, getBody, put, putAll, settings as S, setS } from './db.js';
 import { call, ensurePdf } from './native.js';
@@ -90,14 +91,14 @@ const cover = m => { const e = h('span', { class: 'cov', html: icon(m.type) }); 
 const bar = m => h('i', { class: 'prog' }, h('u', { style: { width: (m.pages ? Math.round(((m.page || 0) + 1) / m.pages * 100) : 0) + '%' } }));
 export function continueRow(files, open) {
   const L = files.filter(m => m.rt && !m.del && !m.gone && m.pages > 1 && !done(m)).sort((a, b) => b.rt - a.rt).slice(0, 12); if (!L.length) return null;
-  return h('section', { class: 'cont' }, h('h2', { class: 'sec' }, 'أكمل القراءة'), h('div', { class: 'shelf' }, L.map(m => h('button', { type: 'button', class: 'card2', onclick: () => open(m), 'aria-label': `أكمل ${m.name}` }, cover(m), bar(m), h('b', {}, m.name), h('small', {}, `${m.page + 1} من ${m.pages}`)))));
+  return h('section', { class: 'cont' }, h('h2', { class: 'sec' }, 'أكمل القراءة'), h('div', { class: 'shelf' }, L.map(m => h('button', { type: 'button', class: 'card2', onclick: () => open(m), 'aria-label': `أكمل ${m.name}` }, cover(m), bar(m), h('b', {}, raw(m.name)), h('small', {}, `${m.page + 1} من ${m.pages}`)))));
 }
 export function shelves(files, open, opts, refresh) {
   const G = group(files).sort((a, b) => S.sort === 'name' ? natural(a.name, b.name) : b.t - a.t);
   const acts = h('div', { class: 'row magacts' }, h('button', { class: 'btn', type: 'button', onclick: async () => { if (await addFolder() != null) refresh(); } }, 'إضافة مجلد'), (S.folders || []).length > 0 && h('button', { class: 'btn', type: 'button', onclick: () => foldersUi(refresh) }, 'مجلداتي'), (S.folders || []).length > 0 && ib('restore', 'تحديث المكتبة', async () => { toast('يبحث عن مجلات جديدة…'); const n = await scanAll(); refresh(); toast(n ? `انضافت ${n} مجلة` : 'لا يوجد جديد'); }));
   if (!G.length) return h('div', {}, acts, h('div', { class: 'empty' }, h('p', {}, 'لا توجد مجلات بعد. أضف مجلد المجلات مرة واحدة، أو افتح ملف CBZ أو CBR أو ZIP أو RAR أو PDF.')));
-  const series = g => { const close = sheet(g.name, h('ul', { class: 'files chap' }, g.list.map(m => h('li', { class: 'file' + (done(m) ? ' read' : '') }, h('button', { type: 'button', class: 'main', onclick: () => { close(); open(m); } }, cover(m), h('span', {}, h('b', {}, m.name), h('small', {}, done(m) ? 'مقروءة' : m.page ? `وصلت ${m.page + 1} من ${m.pages}` : 'لم تبدأ'))), ib('more', 'خيارات ' + m.name, () => { close(); opts(m); }))))); };
-  return h('div', {}, acts, h('div', { class: 'shelves' }, G.map(g => { const next = g.list.find(m => !done(m)) || g.list[0], one = g.list.length === 1; return h('div', { class: 'ser' }, h('button', { type: 'button', class: 'card2', onclick: () => one ? open(next) : series(g) }, cover(g.list[0]), one ? bar(next) : h('em', {}, g.list.length), h('b', {}, one ? next.name : g.name), h('small', {}, one ? (next.page ? `${next.page + 1} من ${next.pages}` : 'لم تبدأ') : `${g.list.filter(done).length} مقروءة`)), one && ib('more', 'خيارات ' + next.name, () => opts(next))); })));
+  const series = g => { const close = sheet(g.name, h('ul', { class: 'files chap' }, g.list.map(m => h('li', { class: 'file' + (done(m) ? ' read' : '') }, h('button', { type: 'button', class: 'main', onclick: () => { close(); open(m); } }, cover(m), h('span', {}, h('b', {}, raw(m.name)), h('small', {}, done(m) ? 'مقروءة' : m.page ? `وصلت ${m.page + 1} من ${m.pages}` : 'لم تبدأ'))), ib('more', 'خيارات ' + m.name, () => { close(); opts(m); }))))); };
+  return h('div', {}, acts, h('div', { class: 'shelves' }, G.map(g => { const next = g.list.find(m => !done(m)) || g.list[0], one = g.list.length === 1; return h('div', { class: 'ser' }, h('button', { type: 'button', class: 'card2', onclick: () => one ? open(next) : series(g) }, cover(g.list[0]), one ? bar(next) : h('em', {}, g.list.length), h('b', {}, one ? raw(next.name) : g.name === 'فصول متفرقة' ? g.name : raw(g.name)), h('small', {}, one ? (next.page ? `${next.page + 1} من ${next.pages}` : 'لم تبدأ') : `${g.list.filter(done).length} مقروءة`)), one && ib('more', 'خيارات ' + next.name, () => opts(next))); })));
 }
 // محتويات أرشيف فيه ملفات بدل الصور
 export function innerList(m, P, nav, importFile) {

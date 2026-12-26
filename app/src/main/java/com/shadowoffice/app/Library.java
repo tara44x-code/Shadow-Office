@@ -303,6 +303,6 @@ final class Library {
         try (Cursor q = c.getContentResolver().query(DocumentsContract.buildDocumentUriUsingTree(t, DocumentsContract.getTreeDocumentId(t)), new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
             if (q != null && q.moveToFirst()) return q.getString(0);
         } catch (Exception ignored) { }
-        return "مجلد";
+        return T.r("مجلد");
     }
 }

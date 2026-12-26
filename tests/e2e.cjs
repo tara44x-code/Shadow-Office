@@ -5,7 +5,7 @@ const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
 const srv = http.createServer((q, r) => { const f = path.join(ROOT, q.url.split('?')[0] === '/' ? 'index.html' : q.url.split('?')[0]); if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': MIME[path.extname(f)] }); r.end(fs.readFileSync(f)); });
 let pass = 0, fail = 0; const ok = (n, c, x = '') => { c ? pass++ : fail++; if (!c) console.log('✗', n, x); else console.log('✓', n); };
 (async () => {
-  await new Promise(r => srv.listen(8123, r)); const b = await chromium.launch(), cx = await b.newContext({ viewport: { width: 393, height: 830 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, acceptDownloads: true }), p = await cx.newPage(), errs = [];
+  await new Promise(r => srv.listen(8123, r)); const b = await chromium.launch(), cx = await b.newContext({ viewport: { width: 393, height: 830 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, acceptDownloads: true, locale: 'ar-IQ' }), p = await cx.newPage(), errs = [];
   p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text())); p.setDefaultTimeout(5000);
   const shot = n => p.screenshot({ path: `${OUT}/${n}.png` }), W = ms => p.waitForTimeout(ms), T = s => p.locator('.sheet').getByText(s, { exact: true }).first();
   const back = async () => { await p.evaluate(() => appBack()); await W(300); };

@@ -9,7 +9,7 @@ export function developer() {
   const snow = h('div', { class: 'snow', 'aria-hidden': 'true' }, [...Array(26)].map((_, i) => h('i', { style: { left: (i * 37 % 100) + '%', animationDuration: 6 + i * 7 % 8 + 's', animationDelay: -(i * 1.7 % 12) + 's', width: 3 + i % 4 * 1.6 + 'px', opacity: .5 + i % 5 / 10 } })));
   const name = [...'مهند سات لنك'.split(' ')].map((w, i) => h('span', { style: { animationDelay: i * .18 + 's' } }, w));
   const root = h('main', { class: 'dev', role: 'dialog', 'aria-label': 'المطور' }, h('div', { class: 'dev-img' }), snow, h('button', { class: 'ib dev-x', type: 'button', 'aria-label': 'إغلاق', html: icon('x'), onclick: () => close() }),
-    h('div', { class: 'dev-in' }, h('small', {}, 'تطوير'), h('h1', { class: 'shine' }, name), h('a', { class: 'btn primary', href: REPO, target: '_self' }, h('i', { html: icon('code') }), 'المشروع على GitHub')));
+    h('div', { class: 'dev-in' }, h('small', {}, 'تطوير'), h('h1', { class: 'shine', dir: 'rtl' }, name), h('a', { class: 'btn primary', href: REPO, target: '_self' }, h('i', { html: icon('code') }), 'المشروع على GitHub')));
   const close = () => { const i = layers.indexOf(close); if (i < 0) return; layers.splice(i, 1); root.remove(); }; document.body.append(root); layers.push(close);
 }
 

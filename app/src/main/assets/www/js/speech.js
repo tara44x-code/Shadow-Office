@@ -1,4 +1,5 @@
 // القراءة بصوت. في الأندرويد المحرك أصلي (Narrator) ويعمل والشاشة مطفأة، وفي المتصفح بديل بسيط للتطوير
+import { tr, raw, en } from './i18n.js';
 import { h, icon, sheet, toast, Native, layers, $$ } from './util.js';
 import { settings as S, setS } from './db.js';
 import { call } from './native.js';
@@ -24,7 +25,7 @@ export const nar = {
   config() { Native?.speakConfig(cfg()); },
 };
 
-const LN = new Intl.DisplayNames(['ar'], { type: 'language' }), RN = new Intl.DisplayNames(['ar'], { type: 'region' }), nm = (f, c) => { try { return c && f.of(c) || c; } catch { return c; } };
+const LN = new Intl.DisplayNames([en ? 'en' : 'ar'], { type: 'language' }), RN = new Intl.DisplayNames([en ? 'en' : 'ar'], { type: 'region' }), nm = (f, c) => { try { return c && f.of(c) || c; } catch { return c; } };
 const SAY = { ar: 'مرحباً، هكذا سيقرأ لك هذا الصوت كتابك.', en: 'Hello, this is how this voice will read your book.', fr: 'Bonjour, voici comment cette voix lira votre livre.', de: 'Hallo, so liest diese Stimme dein Buch vor.', es: 'Hola, así leerá tu libro esta voz.', tr: 'Merhaba, bu ses kitabını böyle okuyacak.', it: 'Ciao, questa voce leggerà così il tuo libro.', pt: 'Olá, esta voz vai ler o seu livro assim.', ru: 'Привет, так этот голос будет читать книгу.', fa: 'سلام، این صدا کتاب شما را این‌طور می‌خواند.', hi: 'नमस्ते, यह आवाज़ आपकी किताब ऐसे पढ़ेगी।', ur: 'سلام، یہ آواز آپ کی کتاب ایسے پڑھے گی۔', ja: 'こんにちは。この声で本を読みます。', zh: '你好，这个声音会这样读你的书。', ko: '안녕하세요, 이 목소리로 책을 읽어 드립니다.' };
 export const step = (t, k, d, a, b) => { const o = h('output', {}, (S[k] || 1).toFixed(1)), set = x => { setS({ [k]: +Math.max(a, Math.min(b, (S[k] || 1) + x)).toFixed(1) }); o.textContent = S[k].toFixed(1); nar.config(); }; return h('div', { class: 'stepper' }, h('span', {}, t), h('button', { type: 'button', 'aria-label': 'تقليل ' + t, onclick: () => set(-d) }, '−'), o, h('button', { type: 'button', 'aria-label': 'زيادة ' + t, onclick: () => set(d) }, '+')); };
 export async function voicesUi() {

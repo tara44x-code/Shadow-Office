@@ -1,3 +1,4 @@
+import { tr } from './i18n.js';
 // محرك المعادلات
 export const colName = i => { let s = ''; for (i++; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + (i - 1) % 26) + s; return s; };
 export const colIdx = s => [...s].reduce((a, c) => a * 26 + c.charCodeAt(0) - 64, 0) - 1;
@@ -85,7 +86,7 @@ export function evaluator(cells) {
   return k => { try { return cell(k); } catch (e) { return e instanceof Err ? { error: e.message } : { error: '#خطأ!' }; } };
 }
 export function fmt(v, f) {
-  if (v && v.error) return v.error; if (typeof v === 'boolean') return v ? 'صحيح' : 'خطأ'; if (typeof v !== 'number') return String(v ?? '');
+  if (v && v.error) return tr(v.error); if (typeof v === 'boolean') return tr(v ? 'صحيح' : 'خطأ'); if (typeof v !== 'number') return String(v ?? '');
   if (f === '%') return +(v * 100).toFixed(2) + '%';
   if (f === ',') return v.toLocaleString('en-US', { maximumFractionDigits: 2 });
   if (f === '.00') return v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });

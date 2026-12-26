@@ -60,7 +60,7 @@ final class Updater {
             h.setRequestProperty("Accept", "application/vnd.github+json");
             int s = h.getResponseCode();
             if (s == 404) return o.put("newer", false).toString();
-            if (s != 200) return o.put("error", s == 403 || s == 429 ? "خدمة التحديث مشغولة، حاول بعد ساعة" : "تعذّر البحث عن تحديث (" + s + ")").toString();
+            if (s != 200) return o.put("error", s == 403 || s == 429 ? T.r("خدمة التحديث مشغولة، حاول بعد ساعة") : T.r("تعذّر البحث عن تحديث (") + s + ")").toString();
             ByteArrayOutputStream b = new ByteArrayOutputStream();
             try (InputStream in = h.getInputStream()) { byte[] q = new byte[8192]; for (int n; (n = in.read(q)) > 0 && b.size() < 2000000; ) b.write(q, 0, n); }
             JSONObject r = new JSONObject(b.toString("UTF-8"));
@@ -79,22 +79,22 @@ final class Updater {
             o.put("newer", url != null && code > code(self(0)));
             return o.put("name", r.optString("tag_name")).put("notes", r.optString("body")).toString();
         } catch (Exception e) {
-            return "{\"error\":\"لا يوجد اتصال بالإنترنت\"}";
+            return "{\"error\":\"" + T.r("لا يوجد اتصال بالإنترنت") + "\"}";
         }
     }
 
     /** يرجع نصاً فارغاً عند النجاح، أو سبب الفشل */
     String install(Progress p) {
-        if (url == null) return "ابحث عن التحديث مرة ثانية";
+        if (url == null) return T.r("ابحث عن التحديث مرة ثانية");
         if (Build.VERSION.SDK_INT >= 26 && !c.getPackageManager().canRequestPackageInstalls()) {
             c.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + c.getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            return "فعّل «السماح من هذا المصدر» ثم ارجع واضغط تنزيل مرة ثانية";
+            return T.r("فعّل «السماح من هذا المصدر» ثم ارجع واضغط تنزيل مرة ثانية");
         }
         File d = new File(c.getCacheDir(), "share"), f = new File(d, "Shadow-Office.apk");
         d.mkdirs();
         try {
             HttpURLConnection h = get(url);
-            if (h.getResponseCode() != 200) return "تعذّر تنزيل التحديث";
+            if (h.getResponseCode() != 200) return T.r("تعذّر تنزيل التحديث");
             long total = h.getContentLength(), n = 0;
             int last = -1;
             MessageDigest md = MessageDigest.getInstance("SHA-256");
@@ -111,7 +111,7 @@ final class Updater {
             }
             StringBuilder x = new StringBuilder("sha256:");
             for (byte b : md.digest()) x.append(String.format("%02x", b));
-            if (sha.startsWith("sha256:") && !sha.equalsIgnoreCase(x.toString())) { f.delete(); return "الملف وصل ناقصاً أو معدّلاً، فلم يُثبَّت"; }
+            if (sha.startsWith("sha256:") && !sha.equalsIgnoreCase(x.toString())) { f.delete(); return T.r("الملف وصل ناقصاً أو معدّلاً، فلم يُثبَّت"); }
             String bad = verify(f);
             if (bad != null) { f.delete(); return bad; }
             Uri u = new Uri.Builder().scheme("content").authority(c.getPackageName() + ".share").appendPath(f.getName()).build();
@@ -119,17 +119,17 @@ final class Updater {
             return "";
         } catch (Exception e) {
             f.delete();
-            return "انقطع التنزيل، حاول مرة ثانية";
+            return T.r("انقطع التنزيل، حاول مرة ثانية");
         }
     }
 
     private String verify(File f) throws Exception {
         PackageManager pm = c.getPackageManager();
         PackageInfo i = pm.getPackageArchiveInfo(f.getPath(), 0);
-        if (i == null || !c.getPackageName().equals(i.packageName)) return "الملف ليس تطبيق Shadow Office، فلم يُثبَّت";
-        if (code(i) <= code(self(0))) return "هذه النسخة ليست أحدث من الموجودة";
+        if (i == null || !c.getPackageName().equals(i.packageName)) return T.r("الملف ليس تطبيق Shadow Office، فلم يُثبَّت");
+        if (code(i) <= code(self(0))) return T.r("هذه النسخة ليست أحدث من الموجودة");
         Set<String> mine = certs(self(flag(true)), self(flag(false))), its = certs(pm.getPackageArchiveInfo(f.getPath(), flag(true)), pm.getPackageArchiveInfo(f.getPath(), flag(false)));
-        if (mine.isEmpty() || !mine.equals(its)) return "توقيع الملف مختلف عن توقيع تطبيقك، فلم يُثبَّت";
+        if (mine.isEmpty() || !mine.equals(its)) return T.r("توقيع الملف مختلف عن توقيع تطبيقك، فلم يُثبَّت");
         return null;
     }
 

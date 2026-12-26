@@ -1,4 +1,6 @@
 // أدوات مشتركة: عناصر الواجهة، الأيقونات، النوافذ، التصدير
+import { tr, raw } from './i18n.js';
+export { tr, raw };
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const Native = window.Native || null;
@@ -12,9 +14,9 @@ export function h(tag, attrs = {}, ...kids) {
     else if (k === 'class') e.className = v;
     else if (k === 'style' && typeof v === 'object') Object.assign(e.style, v);
     else if (k === 'value') e.value = v;
-    else e.setAttribute(k, v === true ? '' : v);
+    else e.setAttribute(k, v === true ? '' : /^(aria-label|title|placeholder|alt)$/.test(k) ? tr(v) : v);
   }
-  for (const c of kids.flat()) if (c != null && c !== false) e.append(c);
+  for (const c of kids.flat()) if (c != null && c !== false) e.append(tr(c));
   return e;
 }
 
@@ -82,11 +84,17 @@ const P = {
   pause: '<path d="M8 5v14M16 5v14" stroke-width="3.500"/>',
   next: '<path d="M6 5.500v13l9-6.500z" fill="currentColor"/><path d="M18 5.500v13" stroke-width="2.500"/>',
   prev: '<path d="M18 5.500v13L9 12z" fill="currentColor"/><path d="M6 5.500v13" stroke-width="2.500"/>',
+  chart: '<path d="M4 4v16h16"/><path d="M8.500 16v-5M12.500 16V7M16.500 16v-3" stroke-width="2.600"/>',
+  pen: '<path d="M4 20c2-5 4-6 6-4s3 3 5 0 3-3 5-2"/><path d="m13 10 5.500-5.500 2 2L15 12l-2.500.500z"/>',
+  sign: '<path d="M3 16c3-9 6-11 6.500-8S6 17 8 17s3-4 4.500-4 0 4 2 4 3-2 6.500-2"/><path d="M4 20.500h16"/>',
+  erase: '<path d="m8 19-4-4 9.500-9.500 6 6L12 19zM9 10l6 6M8 19h12"/>',
+  move: '<path d="M12 3v18M3 12h18M12 3 9.500 5.500M12 3l2.500 2.500M12 21l-2.500-2.500M12 21l2.500-2.500M3 12l2.500-2.500M3 12l2.500 2.500M21 12l-2.500-2.500M21 12l-2.500 2.500"/>',
+  globe: '<circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500c5 5 5 12 0 17M12 3.500c-5 5-5 12 0 17"/>',
   clean: '<path d="M6 5h12M12 5l-2 9M5 20 19 9"/>',
 };
 export const icon = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${P[n] || ''}</svg>`;
 export const ib = (n, label, onclick, cls = '') =>
-  h('button', { class: 'ib ' + cls, 'aria-label': label, title: label, type: 'button', onclick, html: icon(n) });
+  h('button', { class: 'ib ' + cls, 'aria-label': label, title: label, 'data-i': n, type: 'button', onclick, html: icon(n) });
 
 let toastT;
 export function toast(msg, action, fn) {
@@ -144,7 +152,7 @@ export function b64(bytes) {
   let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
   return btoa(s);
 }
-export const safeName = s => (s || 'ملف').replace(/[\\/:*?"<>|\n\r]+/g, ' ').trim().slice(0, 80) || 'ملف';
+export const safeName = s => (s || tr('ملف')).replace(/[\\/:*?"<>|\n\r]+/g, ' ').trim().slice(0, 80) || tr('ملف');
 export function exportFile(name, mime, data, share) {
   const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
   if (Native) return share ? Native.shareFile(name, mime, b64(bytes)) : Native.saveFile(name, mime, b64(bytes));

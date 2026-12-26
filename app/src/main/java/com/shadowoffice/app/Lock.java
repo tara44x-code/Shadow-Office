@@ -108,7 +108,7 @@ final class Lock {
             s.setColor(Color.parseColor(go ? "#DFEE4E" : "#2A2D27"));
             b.setBackground(s);
             b.setFilterTouchesWhenObscured(true);
-            b.setContentDescription(go ? "تم" : k.equals("⌫") ? "مسح" : k);
+            b.setContentDescription(go ? T.r("تم") : k.equals("⌫") ? T.r("مسح") : k);
             b.setOnClickListener(v -> key(k));
             GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
             lp.width = dp(78); lp.height = dp(small ? 50 : 64);
@@ -116,12 +116,12 @@ final class Lock {
             g.addView(b, lp);
         }
         box.addView(g, new LinearLayout.LayoutParams(-2, -2));
-        if (m == 0 && bio() && canBio()) link(box, "استخدام البصمة", v -> finger());
-        else if (m != 0) link(box, "إلغاء", v -> { if (!busy) end(false); });
+        if (m == 0 && bio() && canBio()) link(box, T.r("استخدام البصمة"), v -> finger());
+        else if (m != 0) link(box, T.r("إلغاء"), v -> { if (!busy) end(false); });
         panel = box;
         content.setVisibility(View.INVISIBLE);
         root.addView(box, new FrameLayout.LayoutParams(-1, -1));
-        say(m == 1 ? "اختر رمزاً من 4 إلى 8 أرقام" : m == 4 ? "اكتب الرمز الحالي" : "اكتب الرمز");
+        say(m == 1 ? T.r("اختر رمزاً من 4 إلى 8 أرقام") : m == 4 ? T.r("اكتب الرمز الحالي") : T.r("اكتب الرمز"));
         if (m == 0 && bio() && canBio()) finger();
     }
 
@@ -161,11 +161,11 @@ final class Lock {
     }
 
     private void submit() {
-        if (pin.length() < 4) { say("الرمز 4 أرقام على الأقل"); return; }
+        if (pin.length() < 4) { say(T.r("الرمز 4 أرقام على الأقل")); return; }
         final String s = pin.toString();
-        if (mode == 1) { first = s; mode = 2; say("اكتب الرمز مرة ثانية للتأكيد"); return; }
+        if (mode == 1) { first = s; mode = 2; say(T.r("اكتب الرمز مرة ثانية للتأكيد")); return; }
         if (mode == 2) {
-            if (!s.equals(first)) { mode = 1; first = null; say("الرمزان مختلفان. اختر رمزاً من جديد"); return; }
+            if (!s.equals(first)) { mode = 1; first = null; say(T.r("الرمزان مختلفان. اختر رمزاً من جديد")); return; }
             work(() -> {
                 byte[] salt = new byte[16];
                 new SecureRandom().nextBytes(salt);
@@ -176,7 +176,7 @@ final class Lock {
             return;
         }
         long w = wait0();
-        if (w > 0) { say("محاولات كثيرة. انتظر " + (w / 1000 + 1) + " ثانية"); return; }
+        if (w > 0) { say(T.r("محاولات كثيرة. انتظر ") + (w / 1000 + 1) + T.r(" ثانية")); return; }
         work(() -> {
             boolean ok = MessageDigest.isEqual(hash(s, Base64.decode(p.getString("salt", ""), Base64.NO_WRAP)), Base64.decode(p.getString("hash", ""), Base64.NO_WRAP));
             int n = ok ? 0 : p.getInt("fails", 0) + 1;
@@ -185,9 +185,9 @@ final class Lock {
             act.runOnUiThread(() -> {
                 busy = false;
                 if (panel == null) return;
-                if (!ok) say(d > 0 ? "رمز خاطئ. انتظر " + d / 1000 + " ثانية" : "رمز خاطئ، حاول مرة ثانية");
+                if (!ok) say(d > 0 ? T.r("رمز خاطئ. انتظر ") + d / 1000 + T.r(" ثانية") : T.r("رمز خاطئ، حاول مرة ثانية"));
                 else if (mode == 3) { p.edit().clear().commit(); end(true); }
-                else if (mode == 4) { mode = 1; say("اختر رمزاً جديداً من 4 إلى 8 أرقام"); }
+                else if (mode == 4) { mode = 1; say(T.r("اختر رمزاً جديداً من 4 إلى 8 أرقام")); }
                 else end(true);
             });
         });
@@ -196,8 +196,8 @@ final class Lock {
     private interface Job { void run() throws Exception; }
     private void work(Job j) {
         busy = true;
-        title.setText("لحظة…");
-        new Thread(() -> { try { j.run(); } catch (Exception e) { act.runOnUiThread(() -> { busy = false; if (panel != null) say("حدث خطأ، حاول مرة ثانية"); }); } }).start();
+        title.setText(T.r("لحظة…"));
+        new Thread(() -> { try { j.run(); } catch (Exception e) { act.runOnUiThread(() -> { busy = false; if (panel != null) say(T.r("حدث خطأ، حاول مرة ثانية")); }); } }).start();
     }
 
     private static byte[] hash(String s, byte[] salt) throws Exception {
@@ -206,8 +206,8 @@ final class Lock {
 
     private void finger() {
         if (Build.VERSION.SDK_INT < 30) return;
-        new BiometricPrompt.Builder(act).setTitle("فتح Shadow Office").setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-            .setNegativeButton("استخدام الرمز", act.getMainExecutor(), (d, w) -> { }).build()
+        new BiometricPrompt.Builder(act).setTitle(T.r("فتح Shadow Office")).setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+            .setNegativeButton(T.r("استخدام الرمز"), act.getMainExecutor(), (d, w) -> { }).build()
             .authenticate(new CancellationSignal(), act.getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
                 @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) { if (locked()) end(true); }
             });

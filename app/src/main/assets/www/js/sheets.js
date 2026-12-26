@@ -1,8 +1,10 @@
 // محرر الجداول
+import { tr, raw, en, dir as DIR } from './i18n.js';
 import { h, ib, sheet, menu, toast, ask, debounce, exportFile, printHtml, safeName, esc, $, $$ } from './util.js';
 import { getBody, put } from './db.js';
 import { evaluator, ref, colName, parseRef, fmt, shift, literal } from './formula.js';
 import { askUi } from './ask.js';
+import { chartData, chartSvg, chartPng, KINDS } from './charts.js';
 import { toXlsx, toCsv, size, used } from './xlsx.js';
 export const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 export async function exportSheet(meta, kind, share) {
@@ -11,14 +13,14 @@ export async function exportSheet(meta, kind, share) {
   if (kind === 'csv') return exportFile(n + '.csv', 'text/csv', toCsv(s), share);
   const v = evaluator(s.cells), [R, C] = used(s); let o = `<h1>${esc(meta.name)}</h1><table>`;
   for (let r = 0; r < R; r++) { o += '<tr>'; for (let c = 0; c < C; c++) { const k = ref(r, c), x = s.cells[k] || {}; o += `<td style="${x.b ? 'font-weight:700;' : ''}${x.bg ? 'background:' + x.bg + ';' : ''}${x.al ? 'text-align:' + x.al : ''}">${esc(fmt(v(k), x.f))}</td>`; } o += '</tr>'; }
-  printHtml(meta.name, 'rtl', o + '</table>');
+  printHtml(meta.name, DIR, o + '</table>' + (s.charts || []).map(c => `<div style="break-inside:avoid;margin:18px 0">${chartSvg(c, chartData(s, c.r), { w: 640, h: 380 }).replace(/width="640" height="380" direction/, 'width="100%" direction')}</div>`).join(''));
 }
 export async function openSheet(meta, nav) {
   let s = await getBody(meta.id) || { cells: {}, w: {} }, [R, C] = size(s), cur = [0, 0], end = [0, 0], range = false, editing = false, undo = [], redo = [], tds = {};
   const inp = h('input', { class: 'fx', 'aria-label': 'محتوى الخلية', dir: 'auto', enterkeyhint: 'next', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' }), name = h('output', { class: 'cellname' }, 'A1');
-  const title = h('button', { class: 'title', type: 'button', onclick: rename }, meta.name), stat = h('small', { class: 'stat' }), wrap = h('div', { class: 'scroll grid' });
+  const title = h('button', { class: 'title', type: 'button', onclick: rename }, raw(meta.name)), stat = h('small', { class: 'stat' }), wrap = h('div', { class: 'scroll grid' });
   const rb = ib('range', 'تحديد مجموعة خلايا', () => { range = !range; rb.classList.toggle('on', range); if (range) toast('اضغط على آخر خلية في المجموعة'); });
-  const bar = h('div', { class: 'tools', role: 'toolbar', 'aria-label': 'أدوات الجدول' }, ib('undo', 'تراجع', () => hist(undo, redo)), ib('redo', 'إعادة', () => hist(redo, undo)), h('hr'), rb, ib('sigma', 'دوال', funcs), ib('down', 'تعبئة للأسفل', fillDown), h('hr'),
+  const bar = h('div', { class: 'tools', role: 'toolbar', 'aria-label': 'أدوات الجدول' }, ib('undo', 'تراجع', () => hist(undo, redo)), ib('redo', 'إعادة', () => hist(redo, undo)), h('hr'), rb, ib('sigma', 'دوال', funcs), ib('chart', 'رسم بياني', charts), ib('down', 'تعبئة للأسفل', fillDown), h('hr'),
     h('button', { class: 'ib tx bold', type: 'button', 'aria-label': 'عريض', onclick: () => fmtSel((x, on) => { x.b = on.b ? 0 : 1; }) }, 'B'), ib('mark', 'لون الخلية', bg), ib('right', 'يمين', () => al('right')), ib('center', 'وسط', () => al('center')), ib('left', 'يسار', () => al('left')),
     h('button', { class: 'ib tx', type: 'button', 'aria-label': 'فواصل الآلاف', onclick: () => nf(',') }, '1,000'), h('button', { class: 'ib tx', type: 'button', 'aria-label': 'خانتان عشريتان', onclick: () => nf('.00') }, '.00'), h('button', { class: 'ib tx', type: 'button', 'aria-label': 'نسبة مئوية', onclick: () => nf('%') }, '%'), h('hr'), ib('sort', 'ترتيب', sort), ib('trash', 'مسح الخلايا', () => { snap(); each(k => delete s.cells[k]); done(); }));
   bar.addEventListener('mousedown', e => e.preventDefault());
@@ -39,7 +41,7 @@ export async function openSheet(meta, nav) {
     $$('.sel,.cur', wrap).forEach(e => e.classList.remove('sel', 'cur')); let sum = 0, n = 0; const v = evaluator(s.cells);
     each(k => { tds[k]?.classList.add('sel'); const x = s.cells[k] && v(k); if (typeof x === 'number') { sum += x; n++; } }); tds[key()]?.classList.add('cur');
     const [a, b, c, d] = box(); name.textContent = a === c && b === d ? key() : `${ref(a, b)}:${ref(c, d)}`; if (!editing) inp.value = s.cells[key()]?.v ?? '';
-    stat.textContent = n > 1 ? `المجموع ${fmt(sum, ',')}، المعدل ${fmt(sum / n, ',')}` : 'محفوظ';
+    stat.textContent = tr(n > 1 ? `المجموع ${fmt(sum, ',')}، المعدل ${fmt(sum / n, ',')}` : 'محفوظ');
   }
   const snap = () => { undo.push(JSON.stringify(s)); if (undo.length > 60) undo.shift(); redo.length = 0; };
   const hist = (a, b) => { if (editing) { commit(); } if (!a.length) return toast('لا يوجد شيء'); b.push(JSON.stringify(s)); s = JSON.parse(a.pop()); [R, C] = size(s, R, C); build(); dirty(); };
@@ -68,6 +70,19 @@ export async function openSheet(meta, nav) {
   function fmtSel(fn) { if (editing) commit(); snap(); const on = { ...first() }; each(k => { const c = s.cells[k] = { v: '', ...s.cells[k] }; fn(c, on); }); done(); }
   const al = a => fmtSel(c => { c.al = a; }), nf = f => { const same = first().f === f; fmtSel(c => { if (same) delete c.f; else c.f = f; }); };
   function bg() { const L = ['#fff6b0', '#dcf2cf', '#d3e8f7', '#fbdbe4', '#ffdfbd', '#e4dcf8', '#e7e7e2']; const close = sheet('لون الخلية', h('div', { class: 'dots' }, L.map(x => h('button', { type: 'button', 'aria-label': x, style: { background: x }, onclick: () => { close(); fmtSel(c => { c.bg = x; }); } }))), h('button', { class: 'btn', type: 'button', onclick: () => { close(); fmtSel(c => { delete c.bg; }); } }, 'بدون لون')); }
+  // الرسوم: من الخلايا المحددة، وتتحدث مع الأرقام
+  function charts() {
+    if (editing) commit(); const [a, b, c, d] = box(), many = a !== c || b !== d, rg = `${ref(a, b)}:${ref(c, d)}`;
+    if (many && chartData(s, rg).series.length) return chartEdit({ t: 'bar', r: rg, title: '' }, -1); if (!(s.charts || []).length) return toast('حدد الجدول أولاً: أول خلية، ثم زر التحديد، ثم آخر خلية');
+    chartList();
+  }
+  const dark = () => document.documentElement.dataset.theme === 'dark', view = q => { const w = Math.min(560, innerWidth - 40), e = h('div', { class: 'chart', html: chartSvg(q, chartData(s, q.r), { w, h: Math.round(w * (q.t === 'pie' && w <= 460 ? 1.05 : .74)), dark: dark() }) }), tip = h('output', { class: 'tip' }); e.append(tip); e.addEventListener('pointerdown', x => { const t = x.target.closest('[data-tip]'); tip.textContent = t ? t.dataset.tip : ''; }); return e; };
+  function chartList() { const close = sheet('الرسوم البيانية', ...(s.charts || []).map((q, i) => h('div', { class: 'chartbox' }, view(q), h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => { close(); chartEdit(q, i); } }, 'تعديل'), h('button', { class: 'btn', type: 'button', onclick: async () => exportFile(safeName(q.title || meta.name) + '.png', 'image/png', await chartPng(q, chartData(s, q.r), false), true) }, 'مشاركة كصورة'), h('button', { class: 'btn danger', type: 'button', onclick: () => { close(); snap(); s.charts.splice(i, 1); done(); toast('انحذف الرسم'); } }, 'حذف'))))); }
+  function chartEdit(q0, i) {
+    const q = { ...q0 }, prev = h('div', {}), kinds = h('div', { class: 'chips wrap' }), tt = h('input', { class: 'field', value: q.title || '', placeholder: 'عنوان الرسم', 'aria-label': 'عنوان الرسم', oninput: e => { q.title = e.target.value; prev.replaceChildren(view(q)); } });
+    const draw = () => { kinds.replaceChildren(...Object.entries(KINDS).map(([k, t]) => h('button', { type: 'button', class: 'chip' + (q.t === k ? ' on' : ''), onclick: () => { q.t = k; draw(); } }, t))); prev.replaceChildren(view(q)); };
+    const close = sheet(i < 0 ? 'رسم بياني جديد' : 'تعديل الرسم', kinds, prev, h('div', { class: 'ask' }, tt, h('button', { class: 'btn primary', type: 'button', onclick: () => { close(); snap(); s.charts ||= []; if (i < 0) s.charts.push(q); else s.charts[i] = q; done(); chartList(); } }, 'حفظ الرسم')), i < 0 && (s.charts || []).length > 0 && h('button', { class: 'btn', type: 'button', onclick: () => { close(); chartList(); } }, `الرسوم المحفوظة (${s.charts.length})`)); draw();
+  }
   function funcs() {
     if (editing) commit(); const [a, b, c, d] = box(), many = a !== c || b !== d;
     const quick = f => { let rg, at = cur; if (many) { rg = `${ref(a, b)}:${ref(c, d)}`; at = [c + 1, b]; if (at[0] >= R) { R += 30; build(); } } else { let r = cur[0] - 1; const v = evaluator(s.cells); while (r >= 0 && typeof v(ref(r, cur[1])) === 'number' && s.cells[ref(r, cur[1])]) r--; if (r === cur[0] - 1) { inp.focus(); inp.value = `=${f}(`; start(); toast('اضغط على الخلايا المطلوبة'); return; } rg = `${ref(r + 1, cur[1])}:${ref(cur[0] - 1, cur[1])}`; } snap(); cur = end = at; s.cells[key()] = { ...s.cells[key()], v: `=${f}(${rg})` }; done(); };
