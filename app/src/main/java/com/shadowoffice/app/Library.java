@@ -82,7 +82,7 @@ final class Library {
         if (!src.startsWith("content://")) throw new FileNotFoundException();
         ParcelFileDescriptor p;
         try { p = c.getContentResolver().openFileDescriptor(Uri.parse(src), "r"); }
-        catch (SecurityException e) { throw new FileNotFoundException(); }
+        catch (RuntimeException e) { throw new FileNotFoundException(); } // مدير الملفات يرمي أخطاء مختلفة عند حذف الملف أو انتهاء الإذن
         if (p == null) throw new FileNotFoundException();
         try { Os.lseek(p.getFileDescriptor(), 0, OsConstants.SEEK_SET); return p; }
         catch (Exception e) { // مصدر لا يسمح بالقفز (مثل ملف سحابي): نسخة مؤقتة
