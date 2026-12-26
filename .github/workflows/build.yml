@@ -78,4 +78,6 @@ jobs:
         env: { HAS_KEY: "${{ secrets.SIGNING_KEY != '' }}", GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}", BUILD_NO: "${{ github.run_number }}" }
         run: |
           [ "$HAS_KEY" = true ] || { echo "::error::أضف المفتاح الخاص باسم SIGNING_KEY قبل النشر"; exit 1; }
+          # إذا كان الإصدار موجوداً وفارغاً نضيف التطبيق إليه بدل التوقف
+          if gh release view "v1.0.$BUILD_NO" >/dev/null 2>&1; then gh release upload "v1.0.$BUILD_NO" Shadow-Office.apk --clobber; exit; fi
           gh release create "v1.0.$BUILD_NO" Shadow-Office.apk --target "$GITHUB_SHA" --title "Shadow Office 1.0.$BUILD_NO" --notes "نزّل Shadow-Office.apk وافتحه على موبايلك. اجتاز فحص محاكي أندرويد 13 و14 و15."
