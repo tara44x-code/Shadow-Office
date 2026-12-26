@@ -2,6 +2,7 @@
 import { h, ib, icon, sheet, menu, toast, ask, debounce, exportFile, printHtml, safeName, layers, esc, Native, $, $$ } from './util.js';
 import { getBody, put } from './db.js';
 import { EFFECTS, effectOf } from './filters.js';
+import { askUi } from './ask.js';
 import { toPptx } from './pptx.js';
 export const PPTX = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 export const SW = 960, SH = 540;
@@ -94,7 +95,7 @@ export async function openSlides(meta, nav) {
   function image() { endEdit(); const f = h('input', { type: 'file', accept: 'image/*', onchange: async () => { const file = f.files[0]; if (!file) return; try { const im = await createImageBitmap(file), q = Math.min(1, 1400 / Math.max(im.width, im.height)), c = h('canvas', { width: Math.round(im.width * q), height: Math.round(im.height * q) }); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); const z = Math.min(520 / im.width, 380 / im.height), w = Math.round(im.width * z), hh = Math.round(im.height * z); act(() => { cur().els.push({ k: 'i', x: Math.round((SW - w) / 2), y: Math.round((SH - hh) / 2), w, h: hh, v: c.toDataURL(file.type === 'image/png' ? 'image/png' : 'image/jpeg', .85) }); sel = cur().els.length - 1; })(); } catch { toast('تعذّر فتح الصورة'); } } }); f.click(); }
   async function rename() { const n = await ask('اسم الملف', meta.name); if (n) { meta.name = n; title.textContent = n; await put(meta); } }
   const exp = (kk, s) => async () => { await flush(); try { await exportSlides(meta, kk, s); } catch (e) { toast('تعذّر التصدير: ' + e.message); } };
-  function more() { menu(meta.name, [['save', 'حفظ كملف باوربوينت', exp('pptx')], ['pdf', 'طباعة أو حفظ PDF', exp('pdf')], ['share', 'مشاركة ملف باوربوينت', exp('pptx', true)], ['edit', 'إعادة التسمية', rename]]); }
+  function more() { menu(meta.name, [['spark', 'اطلب من كلود', async () => { await flush(); askUi(meta); }], ['save', 'حفظ كملف باوربوينت', exp('pptx')], ['pdf', 'طباعة أو حفظ PDF', exp('pdf')], ['share', 'مشاركة ملف باوربوينت', exp('pptx', true)], ['edit', 'إعادة التسمية', rename]]); }
   const vis = () => document.hidden && flush(), res = () => { if (!editing) drawStage(); };
   return { root, mounted() { document.addEventListener('visibilitychange', vis); addEventListener('resize', res); draw(); stat.textContent = `${d.slides.length} شرائح، محفوظ`; }, async leave() { document.removeEventListener('visibilitychange', vis); removeEventListener('resize', res); await flush(); } };
 }

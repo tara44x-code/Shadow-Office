@@ -220,5 +220,8 @@ final class Lock {
         Done d = done;
         done = null;
         if (d != null) d.done(ok);
+        if (opened != null) opened.run();
     }
+    /** يُستدعى بعد فتح القفل */
+    Runnable opened;
 }

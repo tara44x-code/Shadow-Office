@@ -1,10 +1,9 @@
 // القارئ: صفحات، تقليب مثل الكتاب، فلاتر، فهرس، تكبير
 import { h, ib, icon, sheet, toast, Native, b64, $$, layers } from './util.js';
 import { settings as S, setS, getBody, put } from './db.js';
-import { call } from './native.js';
 import { pages, nextOf, innerList, margins, parse } from './library.js';
 import { importFile } from './home.js';
-import { say, hush, split } from './speech.js';
+import { nar, step, voicesUi, whyUi, exportUi } from './speech.js';
 import { FILTERS, EFFECTS, filterOf, effectOf } from './filters.js';
 
 export async function openReader(meta, nav) {
@@ -32,25 +31,43 @@ export async function openReader(meta, nav) {
   const root = h('main', { class: 'reader' + (isMag ? ' magr' : '') }, stage, top, bottom);
   function tool(i, t, fn) { return h('button', { type: 'button', onclick: fn, html: icon(i) + `<span>${t}</span>` }); }
 
-  // القراءة بصوت: تبدأ من الصفحة الحالية وتقلب الصفحات وحدها
-  const LEAF = 'p,h1,h2,h3,li,td,th,blockquote'; let reading = false, lit = -1;
+  // ---- القراءة بصوت ----
+  const LEAF = 'p,h1,h2,h3,li,td,th,blockquote'; let lit = -1, seenP = -1, says = 0; const clean1 = x => x.textContent.replace(/\s+/g, ' ').trim();
   const leaves = e => $$(LEAF, e.inner).filter(x => !x.querySelector(LEAF) && x.textContent.trim());
   const glow = i => { lit = i; if (isPdf) return; for (const e of [A, B]) leaves(e).forEach((x, k) => x.classList.toggle('lit', k === i)); };
-  const pageOf = x => { const o = A.inner.getBoundingClientRect(), b = x.getBoundingClientRect(), k = o.width / parseFloat(A.inner.style.width) || 1; return Math.max(0, Math.round((rtl ? o.right - b.right : b.left - o.left) / k / A.step - .3)); };
+  // صفحة موضع معين داخل الفقرة، لأن الفقرة الطويلة قد تمتد على صفحتين
+  const pageAt = (x, f) => {
+    let r = x.getBoundingClientRect(); if (f > 0) { let n = Math.floor(x.textContent.length * f); const w = document.createTreeWalker(x, 4); while (w.nextNode()) { const l = w.currentNode.length; if (n < l) { const g = document.createRange(); g.setStart(w.currentNode, n); g.setEnd(w.currentNode, Math.min(l, n + 1)); const q = g.getClientRects()[0]; if (q) r = q; break; } n -= l; } } else r = x.getClientRects()[0] || r;
+    const o = A.inner.getBoundingClientRect(), k = o.width / parseFloat(A.inner.style.width) || 1; return Math.max(0, Math.round((rtl ? o.right - r.right : r.left - o.left) / k / A.step - .3));
+  };
   const settle = async () => { while (busy || T) await new Promise(r => setTimeout(r, 60)); };
-  const quiet = () => { reading = false; hush(); glow(-1); voiceBtn().classList.remove('on'); };
-  const voiceBtn = () => bottom.querySelector('.rd-tools').lastChild;
-  async function voice() {
-    if (reading) { quiet(); return toast('توقفت القراءة'); }
-    const close = sheet('القراءة بصوت', h('p', { class: 'hint' }, 'يقرأ من الصفحة الحالية ويقلب وحده. الصوت يأتي من جهازك.'), h('div', { class: 'chips wrap' }, [[.75, 'بطيء'], [1, 'عادي'], [1.25, 'أسرع'], [1.5, 'سريع']].map(([v, t]) => h('button', { type: 'button', class: 'chip' + ((S.rate || 1) === v ? ' on' : ''), onclick: e => { setS({ rate: v }); $$('.on', e.currentTarget.parentNode).forEach(x => x.classList.remove('on')); e.currentTarget.classList.add('on'); } }, t))), h('button', { class: 'btn primary', type: 'button', onclick: () => { close(); read(); } }, 'ابدأ القراءة'));
+  const voiceBtn = () => bottom.querySelector('.rd-tools')?.lastChild, reading = () => nar.active;
+  const pb = ib('pause', 'إيقاف مؤقت', () => nar.cmd('toggle')), player = h('div', { class: 'player', hidden: true, role: 'toolbar', 'aria-label': 'مشغل القراءة' }, ib('x', 'إنهاء القراءة', () => nar.cmd('stop')), ib('prev', 'السابق', () => nar.cmd('prev')), pb, ib('next', 'التالي', () => nar.cmd('next')), ib('gear', 'إعدادات الصوت', () => voice()));
+  let at = null, want = null, moving = false;
+  async function follow(jumpy) {
+    if (!at || dead || !A.step && !isPdf) return; const p = isPdf ? at.b : pageAt(leaves(A)[at.b] || A.inner, at.f || 0); if (!isPdf) glow(at.b); if (p === seenP && !jumpy) return; seenP = p; want = [p, jumpy]; if (moving) return;
+    moving = true; try { while (want && !dead) { const [q, j] = want; want = null; if (strip) { jump(q); continue; } await settle(); if (dead) return; const v = isPdf ? vOf(q) : q; if (v !== page) { j || scale > 1 || v !== page + 1 ? jump(q) : go(1); } await settle(); } } finally { moving = false; }
   }
-  async function read() {
-    reading = true; voiceBtn().classList.add('on'); let failed = false, any = false; const live = () => reading && !dead;
-    const speak = async t => { for (const s of split(t)) { if (!live()) return; const r = await say(s); if (r === 0) { failed = true; return; } any = true; } };
-    const to = async p => { await settle(); if (live() && p > page) p === page + 1 ? go(1) : jump(p); await settle(); };
-    if (isPdf) { const now = () => strip ? page : pn(page); for (let p = now(); live() && p < N && !failed; p++) { await settle(); if (live() && vOf(p) !== page) vOf(p) === page + 1 ? go(1) : jump(p); await settle(); const at = page, t = await call('pdfText', meta.id, p); if (t) await speak(t); if (page !== at && live()) p = now() - 1; } }
-    else { const L = leaves(A).length; let i = leaves(A).findIndex(x => pageOf(x) >= page); if (i < 0) i = 0; for (; live() && i < L && !failed; i++) { const x = leaves(A)[i]; await to(pageOf(x)); if (!live()) return; glow(i); await speak(x.textContent); } }
-    if (!live()) return; quiet(); toast(failed ? 'صوت هذه اللغة غير متوفر. ثبّته من إعدادات «تحويل النص إلى كلام» في جهازك' : any ? 'انتهت القراءة' : 'لا يوجد نص يمكن قراءته. قد تكون الصفحات صوراً');
+  function hear(e) {
+    if (dead) return;
+    if (e.type === 'at') { at = e; meta.say = { b: e.b, s: e.s }; if (Date.now() - says > 4000) { says = Date.now(); put(meta); } if (!document.hidden) follow(); }
+    if (e.type === 'state') { player.hidden = !e.active; root.classList.toggle('talking', e.active); pb.innerHTML = icon(e.playing ? 'pause' : 'play'); pb.title = e.playing ? 'إيقاف مؤقت' : 'تشغيل'; pb.setAttribute('aria-label', pb.title); voiceBtn()?.classList.toggle('on', e.active); Native?.keepOn(!e.playing); Native?.volKeys?.(!e.active && isPdf && !!S.vol); if (!e.active) { glow(-1); seenP = -1; } put(meta); }
+    if (e.type === 'end') { delete meta.say; put(meta); toast('انتهت القراءة'); if (meta.lib) following(); }
+    if (e.type === 'sleep') toast('توقفت القراءة حسب المؤقت'); if (e.type === 'fail') whyUi(e);
+  }
+  const awake = () => { if (!document.hidden && nar.active) follow(true); };
+  const chapterBlocks = () => isPdf ? (heads || []).map(x => x.p) : leaves(A).map((x, i) => x.closest('h1,h2,h3') ? i : -1).filter(i => i >= 0);
+  function speakFrom(b, s = 0) { nar.on = hear; seenP = -1; nar.start({ title: meta.name, blocks: isPdf ? null : leaves(A).map(clean1), n: N, pdf: isPdf ? meta.id : '', b, s, chapters: chapterBlocks() }); if (!layers.length) show(false); }
+  const here = () => { if (isPdf) return pn(page); const L = leaves(A), i = L.findIndex(x => pageAt(x, 0) >= page); return i < 0 ? 0 : i; };
+  function voice() {
+    if (isPdf && !Native) return toast('قراءة PDF بصوت تعمل داخل تطبيق الأندرويد فقط'); const live = nar.active, saved = meta.say, box = h('div', {});
+    const sleep = h('div', { class: 'chips wrap' }, [[0, 'بدون'], [15, '15 دقيقة'], [30, '30 دقيقة'], [45, '45 دقيقة'], [60, 'ساعة'], ...(chapterBlocks().length ? [[-1, 'نهاية الفصل']] : [])].map(([m, t]) => h('button', { type: 'button', class: 'chip', onclick: e => { nar.sleep(m); toast(m ? `تتوقف القراءة ${m < 0 ? 'في نهاية الفصل' : 'بعد ' + t}` : 'أُلغي المؤقت'); $$('.on', e.currentTarget.parentNode).forEach(x => x.classList.remove('on')); e.currentTarget.classList.add('on'); } }, t)));
+    const close = sheet('القراءة بصوت', !live && h('div', { class: 'col' }, saved && (saved.b || saved.s) ? h('button', { class: 'btn primary', type: 'button', onclick: () => { close(); speakFrom(saved.b, saved.s); } }, 'أكمل من حيث توقفت') : '', h('button', { class: 'btn' + (saved && (saved.b || saved.s) ? '' : ' primary'), type: 'button', onclick: () => { close(); speakFrom(here()); } }, 'اقرأ من هذه الصفحة')), step('السرعة', 'rate', .1, .5, 2.5), step('النبرة', 'pitch', .1, .6, 1.6), h('div', { class: 'menu' }, h('button', { type: 'button', onclick: () => { close(); voicesUi(); } }, h('i', { html: icon('voice') }), 'اختيار الأصوات'), h('button', { type: 'button', onclick: () => { close(); audio2(); } }, h('i', { html: icon('save') }), 'حفظ كملف صوتي')), live ? h('h3', {}, 'مؤقت النوم') : '', live ? sleep : '', !isPdf && h('p', { class: 'hint' }, 'اضغط مطولاً على أي فقرة لتبدأ القراءة منها.'));
+  }
+  function audio2() {
+    if (nar.playing) nar.cmd('pause');
+    if (isPdf) { const p = pn(page), c = (heads || []).filter(x => x.p <= p).pop(), e = c && ((heads.find(x => x.p > c.p)?.p ?? N) - 1), o = [{ t: `صفحة ${p + 1}`, src: { pdf: meta.id, from: p, to: p } }]; if (c) o.push({ t: c.t, src: { pdf: meta.id, from: c.p, to: e } }); for (const n of [10, 25]) if (p + n < N) o.push({ t: `الصفحات ${p + 1}-${p + n}`, src: { pdf: meta.id, from: p, to: p + n - 1 } }); if (N <= 80) o.push({ t: 'الملف كله', src: { pdf: meta.id, from: 0, to: N - 1 } }); return exportUi(meta.name, o); }
+    const L = leaves(A).map(clean1), C = chapterBlocks(), i = here(), len = a => a.reduce((x, y) => x + y.length, 0), o = [], s = C.filter(x => x <= i).pop(); if (s != null) { const e = C.find(x => x > s) ?? L.length, a = L.slice(s, e); o.push({ t: L[s].slice(0, 40), src: { blocks: a }, chars: len(a) }); } o.push({ t: 'الملف كله', src: { blocks: L }, chars: len(L) }); exportUi(meta.name, o);
   }
 
   const fail = (...x) => { stage.replaceChildren(h('div', { class: 'empty solo' }, ...x)); bottom.remove(); bmBtn.remove(); P = null; };
@@ -178,7 +195,7 @@ export async function openReader(meta, nav) {
   }
 
   // اللمس: سحب للتقليب، نقرة للتنقل، أصبعان أو نقرتان للتكبير
-  const pts = new Map(); let g0 = null, tapT = 0, lastTap = 0;
+  const pts = new Map(); let holdT = 0, g0 = null, tapT = 0, lastTap = 0;
   const zoom = () => { book.style.transform = scale > 1 ? `translate(${px}px,${py}px) scale(${scale})` : ''; };
   const bound = () => { const mx = W * (scale - 1) / 2, my = H * (scale - 1) / 2; px = Math.max(-mx, Math.min(mx, px)); py = Math.max(-my, Math.min(my, py)); zoom(); };
   const unzoom = () => { scale = 1; px = py = 0; zoom(); };
@@ -186,7 +203,7 @@ export async function openReader(meta, nav) {
     if (strip) { g0 = { x: e.clientX, y: e.clientY, t: e.timeStamp }; return; } if (isPdf && !P) return;
     try { stage.setPointerCapture(e.pointerId); } catch { /* حدث مصطنع */ } pts.set(e.pointerId, e);
     if (pts.size === 2) { const [a, b] = [...pts.values()]; if (T && !busy) finish(false); g0 = { pinch: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), sc: scale }; }
-    else if (pts.size === 1) g0 = { x: e.clientX, y: e.clientY, t: e.timeStamp, px, py, moved: 0 };
+    else if (pts.size === 1) { g0 = { x: e.clientX, y: e.clientY, t: e.timeStamp, px, py, moved: 0 }; const g = g0; clearTimeout(holdT); if (!isPdf) holdT = setTimeout(() => { if (g0 !== g || g.moved > 10 || T || dead || pts.size !== 1) return; const x = document.elementsFromPoint(g.x, g.y).find(n => A.inner.contains(n))?.closest(LEAF), i = x ? leaves(A).indexOf(x) : -1; if (i < 0) return; g.held = 1; navigator.vibrate?.(15); nar.active ? nar.go(i) : speakFrom(i); }, 600); }
   });
   stage.addEventListener('pointermove', e => {
     if (!pts.has(e.pointerId) || !g0) return; pts.set(e.pointerId, e);
@@ -199,7 +216,7 @@ export async function openReader(meta, nav) {
   });
   const up = e => {
     if (strip) { const g = g0; g0 = null; if (g && e.type === 'pointerup' && Math.hypot(e.clientX - g.x, e.clientY - g.y) < 10 && e.timeStamp - g.t < 500) show(!chrome); return; }
-    if (!pts.delete(e.pointerId) || !g0) return; const g = g0; if (pts.size) return; g0 = null;
+    if (!pts.delete(e.pointerId) || !g0) return; const g = g0; if (pts.size) return; g0 = null; clearTimeout(holdT); if (g.held) return;
     if (g.pinch) { if (scale < 1.08) unzoom(); return; }
     // آخر موقع للإصبع قد يصل مع الرفع فقط إذا كان الجهاز بطيئاً
     if (T && !busy && e.type === 'pointerup') g.v = Math.max(0, Math.min(1, (e.clientX - g.x) * (rtl ? 1 : -1) * T.d / W));
@@ -261,10 +278,10 @@ export async function openReader(meta, nav) {
     const start = s => { close(); show(false); toast(`يقلب كل ${s} ثانية. اضغط «تلقائي» للإيقاف`); autoT = setInterval(() => { if (page >= count - 1 && !strip) { clearInterval(autoT); autoT = 0; } else if (!document.hidden && !T) go(1); }, s * 1000); };
     const close = sheet('التقليب التلقائي', h('div', { class: 'chips wrap' }, [10, 20, 30, 45, 60, 90].map(s => h('button', { class: 'chip', type: 'button', onclick: () => start(s) }, `كل ${s} ثانية`))));
   }
-  const volKey = d => { if (dead || layers.length || reading) return; go(d); };
+  const volKey = d => { if (dead || layers.length || reading()) return; go(d); };
   let rw = innerWidth; const onRes = () => { if (isPdf && !P) return; if (dead || (Math.abs(innerWidth - rw) < 2 && isPdf && H === stage.clientHeight)) return; rw = innerWidth; if (T) return; layout(true); applyFilter(); };
   return {
-    root, async mounted() { addEventListener('keydown', key); addEventListener('resize', onRes); window.volKey = volKey; Native?.keepOn(true); await init(); applyFilter(); },
-    leave() { dead = true; if (reading) { reading = false; hush(); } clearInterval(autoT); clearTimeout(tapT); removeEventListener('keydown', key); removeEventListener('resize', onRes); Native?.keepOn(false); Native?.volKeys?.(false); window.volKey = null; io?.disconnect(); P?.close?.(); audio?.close(); if (isPdf && Native) Native.pdfClose(); },
+    root, async mounted() { addEventListener('keydown', key); addEventListener('resize', onRes); window.volKey = volKey; document.addEventListener('visibilitychange', awake); root.append(player); Native?.keepOn(true); await init(); applyFilter(); },
+    leave() { dead = true; if (nar.active) { nar.cmd('stop'); put(meta); } nar.on = null; document.removeEventListener('visibilitychange', awake); clearInterval(autoT); clearTimeout(tapT); removeEventListener('keydown', key); removeEventListener('resize', onRes); Native?.keepOn(false); Native?.volKeys?.(false); window.volKey = null; io?.disconnect(); P?.close?.(); audio?.close(); if (isPdf && Native) Native.pdfClose(); },
   };
 }

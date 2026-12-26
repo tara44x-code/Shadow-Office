@@ -2,6 +2,7 @@
 import { h, ib, sheet, menu, toast, ask, debounce, exportFile, printHtml, safeName, esc, $, $$ } from './util.js';
 import { getBody, put } from './db.js';
 import { evaluator, ref, colName, parseRef, fmt, shift, literal } from './formula.js';
+import { askUi } from './ask.js';
 import { toXlsx, toCsv, size, used } from './xlsx.js';
 export const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 export async function exportSheet(meta, kind, share) {
@@ -82,7 +83,7 @@ export async function openSheet(meta, nav) {
   function colMenu(c) { if (editing) commit(); cur = [0, c]; end = [R - 1, c]; mark(); const w = x => () => { snap(); (s.w ||= {})[c] = Math.max(48, Math.min(320, (s.w[c] || 96) + x)); build(); dirty(); }; menu('العمود ' + colName(c), [['plus', 'توسيع', w(40)], ['x', 'تضييق', w(-30)]]); }
   async function rename() { const n = await ask('اسم الملف', meta.name); if (n) { meta.name = n; title.textContent = n; await put(meta); } }
   const exp = (k, sh) => async () => { await flush(); try { await exportSheet(meta, k, sh); } catch (e) { toast('تعذّر التصدير: ' + e.message); } };
-  function more() { menu(meta.name, [['save', 'حفظ كملف إكسل', exp('xlsx')], ['pdf', 'طباعة أو حفظ PDF', exp('pdf')], ['doc', 'حفظ CSV', exp('csv')], ['share', 'مشاركة ملف إكسل', exp('xlsx', true)], ['edit', 'إعادة التسمية', rename]]); }
+  function more() { menu(meta.name, [['spark', 'اطلب من كلود', async () => { await flush(); askUi(meta); }], ['save', 'حفظ كملف إكسل', exp('xlsx')], ['pdf', 'طباعة أو حفظ PDF', exp('pdf')], ['doc', 'حفظ CSV', exp('csv')], ['share', 'مشاركة ملف إكسل', exp('xlsx', true)], ['edit', 'إعادة التسمية', rename]]); }
   const vis = () => document.hidden && flush();
   return { root, mounted() { document.addEventListener('visibilitychange', vis); build(); }, async leave() { document.removeEventListener('visibilitychange', vis); await flush(); } };
 }

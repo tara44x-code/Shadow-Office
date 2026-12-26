@@ -7,7 +7,7 @@ concurrency: { group: build, cancel-in-progress: true }
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
     strategy: { fail-fast: false, matrix: { api: [33, 34, 35] } }
     env: { BUILD_NO: "${{ github.run_number }}" }
     steps:
@@ -38,6 +38,7 @@ jobs:
       # مجلات تجريبية: كبيرة، و RAR بأنواعه، ومحمية بكلمة سر
       - name: Magazine fixtures
         run: |
+          command -v ffprobe >/dev/null || sudo apt-get install -yqq ffmpeg >/dev/null 2>&1 || true
           pip install --quiet --break-system-packages pillow || pip install --quiet pillow
           python3 tests/fixtures/make.py tests/fx 260
           D=$PWD/tests/fx; mkdir -p /tmp/pg && cd /tmp/pg && unzip -qo "$D/Naruto - Chapter 2.cbz"
@@ -61,7 +62,7 @@ jobs:
           profile: pixel_6
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader -memory 4096 -partition-size 8192 -noaudio -no-boot-anim -camera-back none
-          script: timeout -k 10 1100 node tests/device.mjs
+          script: timeout -k 10 1500 node tests/device.mjs
       - name: Screens
         if: always()
         run: |

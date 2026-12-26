@@ -1,6 +1,7 @@
 // محرر المستندات
 import { h, ib, icon, sheet, menu, toast, ask, $$, $, clean, debounce, exportFile, printHtml, safeName, esc } from './util.js';
 import { getBody, put } from './db.js';
+import { askUi } from './ask.js';
 import { toDocx } from './docx.js';
 export const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 export async function exportDoc(meta, kind, share) {
@@ -81,7 +82,7 @@ export async function openWriter(meta, nav) {
     scroller.before(h('form', { class: 'find', onsubmit: e => { e.preventDefault(); next(); } }, a, h('button', { class: 'btn', type: 'submit' }, 'التالي'), b, h('button', { class: 'btn', type: 'button', onclick: all }, 'استبدال الكل'), o)); a.focus();
   }
   const exp = (k, s) => async () => { await flush(); try { await exportDoc(meta, k, s); } catch (e) { toast('تعذّر التصدير: ' + e.message); } };
-  function more() { menu(meta.name, [['save', 'حفظ كملف وورد', exp('docx')], ['pdf', 'طباعة أو حفظ PDF', exp('pdf')], ['doc', 'حفظ كنص', exp('txt')], ['share', 'مشاركة ملف وورد', exp('docx', true)], ['edit', 'إعادة التسمية', rename]]); }
+  function more() { menu(meta.name, [['spark', 'اطلب من كلود', async () => { await flush(); askUi(meta); }], ['save', 'حفظ كملف وورد', exp('docx')], ['pdf', 'طباعة أو حفظ PDF', exp('pdf')], ['doc', 'حفظ كنص', exp('txt')], ['share', 'مشاركة ملف وورد', exp('docx', true)], ['edit', 'إعادة التسمية', rename]]); }
   const vis = () => document.hidden && flush();
   return { root, mounted() { document.addEventListener('selectionchange', sel); document.addEventListener('visibilitychange', vis); document.execCommand('defaultParagraphSeparator', false, 'p'); count(); }, async leave() { document.removeEventListener('selectionchange', sel); document.removeEventListener('visibilitychange', vis); await flush(); } };
 }

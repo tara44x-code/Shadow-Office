@@ -78,6 +78,10 @@ const P = {
   code: '<path d="m8 7-5 5 5 5M16 7l5 5-5 5M13.500 5l-3 14"/>',
   mag: '<path d="M5 4.500h10.500a2 2 0 0 1 2 2V20H7a2 2 0 0 1-2-2zM17.500 7H19v13"/><path d="M8 8h6.500v5H8zM8 16h6.500"/>',
   view: '<rect x="4" y="5" width="7" height="14" rx="1"/><rect x="13" y="5" width="7" height="14" rx="1"/>',
+  spark: '<path d="M11 4c.8 4.500 2.500 6.200 7 7-4.500.8-6.200 2.500-7 7-.8-4.500-2.500-6.200-7-7 4.500-.8 6.200-2.500 7-7zM18.500 15.500c.3 1.700 1 2.400 2.700 2.700-1.700.3-2.400 1-2.700 2.700-.3-1.700-1-2.400-2.700-2.700 1.700-.3 2.400-1 2.700-2.700z"/>',
+  pause: '<path d="M8 5v14M16 5v14" stroke-width="3.500"/>',
+  next: '<path d="M6 5.500v13l9-6.500z" fill="currentColor"/><path d="M18 5.500v13" stroke-width="2.500"/>',
+  prev: '<path d="M18 5.500v13L9 12z" fill="currentColor"/><path d="M6 5.500v13" stroke-width="2.500"/>',
   clean: '<path d="M6 5h12M12 5l-2 9M5 20 19 9"/>',
 };
 export const icon = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${P[n] || ''}</svg>`;

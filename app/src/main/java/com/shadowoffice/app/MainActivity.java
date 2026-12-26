@@ -2,6 +2,7 @@ package com.shadowoffice.app;
 
 import android.app.Activity;
 import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
@@ -70,7 +71,9 @@ public class MainActivity extends Activity {
     private volatile String pickJob;
     private volatile boolean volKeys;
     private Lock lock;
-    private Speech speech;
+    private Narrator nar;
+    private File pendingFile;
+    private volatile String readId;
     private Updater updater;
     private long left;
     private boolean away;
@@ -83,9 +86,14 @@ public class MainActivity extends Activity {
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
         lock = new Lock(this, root, web);
+        lock.opened = () -> js("window.appFocus&&appFocus()");
         lib = new Library(getApplicationContext());
         updater = new Updater(getApplicationContext());
-        speech = new Speech(getApplicationContext(), (id, ok) -> js("speechEvent(" + JSONObject.quote(id) + "," + ok + ")"));
+        nar = Narrator.get(this);
+        nar.host = new Narrator.Host() {
+            @Override public void event(String j) { js("window.speechEvent&&speechEvent(" + j + ")"); }
+            @Override public String page(int p) { String id = readId; return id == null ? "" : PdfTools.text(getApplicationContext(), MainActivity.this::pdfIn, id, p); }
+        };
         secure();
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
@@ -150,6 +158,8 @@ public class MainActivity extends Activity {
         // مهلة قصيرة عند الرجوع من اختيار ملف أو حفظه، وإلا يُقفل فوراً
         if (left > 0 && (left - pickAt > 5000 || SystemClock.elapsedRealtime() - left > 180000)) lock.lock();
     }
+
+    @Override public void onWindowFocusChanged(boolean on) { super.onWindowFocusChanged(on); if (on && !lock.showing()) js("window.appFocus&&appFocus()"); }
 
     private boolean night() { return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES; }
 
@@ -259,6 +269,12 @@ public class MainActivity extends Activity {
 
     // ---- فتح ملف من تطبيق آخر ----
     private void receive(Intent i) {
+        if (i != null && Intent.ACTION_SEND.equals(i.getAction()) && i.getStringExtra(Intent.EXTRA_TEXT) != null) { // نص مُشارك إلى التطبيق
+            try { incomingName = new JSONObject().put("text", i.getStringExtra(Intent.EXTRA_TEXT)).put("name", String.valueOf(i.getStringExtra(Intent.EXTRA_SUBJECT))).toString(); } catch (Exception e) { return; }
+            i.setAction(Intent.ACTION_MAIN);
+            js("window.appReady&&appIncoming()");
+            return;
+        }
         if (i == null || !Intent.ACTION_VIEW.equals(i.getAction()) || i.getData() == null || !"content".equals(i.getData().getScheme())) return;
         final Uri u = i.getData();
         final boolean keep = (i.getFlags() & Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0;
@@ -321,12 +337,14 @@ public class MainActivity extends Activity {
             chooser = null;
         } else if (code == SAVE) {
             final byte[] b = pending;
+            final File file = pendingFile;
             pending = null;
+            pendingFile = null;
             if (result != RESULT_OK || d == null || d.getData() == null) return;
-            if (b == null) { say("لم يُحفظ الملف، حاول مرة ثانية"); return; }
+            if (b == null && file == null) { say("لم يُحفظ الملف، حاول مرة ثانية"); return; }
             final Uri u = d.getData();
             new Thread(() -> {
-                try (OutputStream o = getContentResolver().openOutputStream(u)) { o.write(b); say("تم حفظ الملف"); }
+                try (OutputStream o = getContentResolver().openOutputStream(u)) { if (file != null) try (InputStream in = new FileInputStream(file)) { Library.pipe(in, o); } else o.write(b); say("تم حفظ الملف"); }
                 catch (Exception e) { say("تعذّر حفظ الملف"); }
             }).start();
         }
@@ -353,7 +371,7 @@ public class MainActivity extends Activity {
         web.evaluateJavascript("window.appTheme&&appTheme()", null);
     }
 
-    @Override protected void onDestroy() { closePdf(); speech.close(); root.removeAllViews(); web.destroy(); super.onDestroy(); }
+    @Override protected void onDestroy() { closePdf(); nar.cmd("stop"); nar.host = null; AudioExport.cancel = true; root.removeAllViews(); web.destroy(); super.onDestroy(); }
 
     private static String safe(String n) { n = n.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", " ").trim(); return n.isEmpty() ? "file" : n; }
 
@@ -420,8 +438,60 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void lockSet(String job) { runOnUiThread(() -> lock.set(ok -> { secure(); reply(job, ok); })); }
         @JavascriptInterface public void lockRemove(String job) { runOnUiThread(() -> lock.remove(ok -> { secure(); reply(job, ok); })); }
 
-        @JavascriptInterface public void speak(String id, String text, String lang, float rate) { runOnUiThread(() -> speech.speak(id, text, lang, rate)); }
-        @JavascriptInterface public void hush() { runOnUiThread(() -> speech.stop()); }
+        // ---- القراءة بصوت ----
+        @JavascriptInterface public void speakLoad(String json, String pdf) { readId = pdf.isEmpty() ? null : pdf; nar.load(json); }
+        @JavascriptInterface public void speakCmd(String c) { nar.cmd(c); }
+        @JavascriptInterface public void speakGo(int block) { nar.go(block); }
+        @JavascriptInterface public void speakConfig(String json) { nar.config(json); }
+        @JavascriptInterface public void speakSleep(int min) { nar.sleep(min); }
+        @JavascriptInterface public void speakSample(String voice, String lang, String text) { nar.sample(voice, lang, text); }
+        @JavascriptInterface public void voices(String job) { nar.voices(j -> reply(job, j)); }
+        @JavascriptInterface public void voiceSettings() {
+            runOnUiThread(() -> { pickAt = SystemClock.elapsedRealtime(); try { startActivity(new Intent("com.android.settings.TTS_SETTINGS")); } catch (Exception e) { try { startActivity(new Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)); } catch (Exception x) { say("افتح إعدادات الجهاز وابحث عن: تحويل النص إلى كلام"); } } });
+        }
+        /** blocks: نصوص، أو {pdf, from, to} */
+        @JavascriptInterface public void audioMake(String job, String json) {
+            new Thread(() -> {
+                String r;
+                try {
+                    JSONObject o = new JSONObject(json);
+                    JSONArray b = o.optJSONArray("blocks");
+                    if (b == null) { b = new JSONArray(); for (int p = o.getInt("from"); p <= o.getInt("to"); p++) b.put(PdfTools.text(getApplicationContext(), MainActivity.this::pdfIn, o.getString("pdf"), p)); }
+                    r = AudioExport.run(getApplicationContext(), nar, b, new File(getCacheDir(), "audio.m4a"), p -> js("window.audioProgress&&audioProgress(" + p + ")"));
+                } catch (Throwable e) { r = "{\"error\":\"file\"}"; }
+                reply(job, r);
+            }).start();
+        }
+        @JavascriptInterface public void audioCancel() { AudioExport.cancel = true; }
+        @JavascriptInterface public void audioSave(String name) {
+            runOnUiThread(() -> {
+                pendingFile = new File(getCacheDir(), "audio.m4a");
+                pickAt = SystemClock.elapsedRealtime();
+                try { startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/mp4").putExtra(Intent.EXTRA_TITLE, safe(name)), SAVE); }
+                catch (Exception e) { pendingFile = null; say("لا يوجد مدير ملفات على هذا الجهاز"); }
+            });
+        }
+
+        // ---- اطلب من كلود: بلا مفتاح، ينتقل الطلب والجواب بيد المستخدم ----
+        /** يرجع: share إذا استقبله تطبيق كلود، copy إذا نُسخ الطلب وفُتح التطبيق، web إذا فُتح الموقع */
+        @JavascriptInterface public String askClaude(String text) {
+            pickAt = SystemClock.elapsedRealtime();
+            Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).setPackage("com.anthropic.claude").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try { if (i.resolveActivity(getPackageManager()) != null) { startActivity(i); return "share"; } } catch (Exception ignored) { }
+            copy(text);
+            Intent l = getPackageManager().getLaunchIntentForPackage("com.anthropic.claude");
+            try { if (l != null) { startActivity(l); return "copy"; } } catch (Exception ignored) { }
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://claude.ai/new"))); return "web"; } catch (Exception e) { return "none"; }
+        }
+        @JavascriptInterface public void copy(String text) { runOnUiThread(() -> ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Shadow Office", text))); }
+        /** لا تطلبه الواجهة إلا إذا كان هناك طلب ينتظر جواباً */
+        @JavascriptInterface public String clip() {
+            try {
+                ClipData d = ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).getPrimaryClip();
+                CharSequence t = d == null || d.getItemCount() == 0 ? null : d.getItemAt(0).coerceToText(MainActivity.this);
+                return t == null ? "" : t.toString();
+            } catch (Exception e) { return ""; }
+        }
 
         /** ملء الشاشة بالعرض أثناء تقديم الشرائح */
         @SuppressWarnings("deprecation")
