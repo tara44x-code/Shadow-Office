@@ -76,22 +76,28 @@ final class PdfTools {
     }
 
     /** يبقى الملف مفتوحاً بين الصفحات حتى لا يُحلَّل الملف الكبير من جديد لكل صفحة */
-    static synchronized String text(Context c, Files files, String id, int page) {
+    /** كلمات الصفحة بترتيب القراءة، أو null إذا كانت صورة (كوميكس أو كتاب ممسوح) */
+    static synchronized JSONArray list(Context c, Files files, String id, int page) {
         init(c);
+        JSONArray a = new JSONArray();
         try {
             if (!id.equals(curId)) { closeText(); cur = load(files, id); curId = id; }
-            PDFTextStripper s = new PDFTextStripper();
-            s.setSortByPosition(false);
-            s.setStartPage(page + 1);
-            s.setEndPage(page + 1);
-            String t = s.getText(cur);
-            if (letters(t) < 80 && pictures()) return ""; // رقم صفحة أو عنوان مكرر فوق صورة، وليس محتوى
-            if (!rtl(t)) return t;
-            // العربية من مواقع الحروف، لأن ترتيبها داخل الملف كثيراً ما يكون مقلوباً
-            StringBuilder b = new StringBuilder();
-            for (Word w : words(page)) b.append(w.t).append(' ');
-            return java.text.Normalizer.normalize(b, java.text.Normalizer.Form.NFKC);
-        } catch (Exception | OutOfMemoryError e) { closeText(); return ""; }
+            List<Word> l = words(page);
+            int n = 0;
+            for (Word w : l) n += letters(w.t);
+            if (n < 80 && pictures()) return null; // رقم صفحة أو عنوان مكرر فوق صورة، وليس محتوى
+            for (Word w : l) {
+                // العربية من مواقع الحروف، لأن ترتيبها داخل الملف كثيراً ما يكون مقلوباً
+                String t = java.text.Normalizer.normalize(w.t, java.text.Normalizer.Form.NFKC).replaceAll("[\\s\\u00a0]+", "");
+                if (!t.isEmpty()) a.put(rect(w).put(t));
+            }
+        } catch (Exception | OutOfMemoryError e) { closeText(); }
+        return a;
+    }
+    static String join(JSONArray a) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; a != null && i < a.length(); i++) { if (i > 0) b.append(' '); b.append(a.optJSONArray(i).optString(4)); }
+        return b.toString();
     }
     private static int letters(String t) { int n = 0; for (int i = 0; i < t.length(); i++) if (Character.isLetter(t.charAt(i))) n++; return n; }
     private static String picId;

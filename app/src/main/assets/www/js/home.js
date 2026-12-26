@@ -8,6 +8,7 @@ import { fromXlsx, fromCsv } from './xlsx.js';
 import { exportDoc } from './writer.js';
 import { exportSheet } from './sheets.js';
 import { exportSlides, newDeck, scaled } from './slides.js';
+import { fromDoc } from './doc97.js';
 import { cleanAnn } from './annot.js';
 import { fromPptx } from './pptx.js';
 import { shelves, continueRow, isMag, link, BIG, srcOf } from './library.js';
@@ -25,12 +26,14 @@ export async function importFile(file) {
   if (/^(cbz|zip)$/.test(ext)) { const m = await create('mag', base, new Blob([await file.arrayBuffer()])); m.lib = 1; await put(m); return m; }
   if (file.size > 80e6) throw new Error('الملف أكبر من 80 ميغابايت');
   if (String.fromCharCode(...head) === '%PDF-') return create('pdf', base, new Blob([await file.arrayBuffer()], { type: 'application/pdf' }));
-  if (ext === 'docx') { const m = await create('doc', base, await fromDocx(await file.arrayBuffer())); return m; }
+  const magic = [...head.slice(0, 4)].map(x => x.toString(16).padStart(2, '0')).join('');
+  if (/^(doc|dot)$/.test(ext) && magic === 'd0cf11e0') { const { lost, ...b } = fromDoc(await file.arrayBuffer()), m = await create('doc', base, b); if (lost) setTimeout(() => toast('انفتح الملف، لكن بعض الصور أو الرسوم لم تنتقل'), 600); return m; }
+  if (ext === 'docx' || (ext === 'doc' && magic === '504b0304')) { const m = await create('doc', base, await fromDocx(await file.arrayBuffer())); return m; }
   if (ext === 'pptx') return create('slide', base, await fromPptx(await file.arrayBuffer()));
   if (ext === 'xlsx' || ext === 'xlsm') { const a = await fromXlsx(await file.arrayBuffer()); if (!a.length) throw new Error('الملف فارغ'); let f; for (const s of a) { const m = await create('sheet', a.length > 1 ? `${base} - ${s.name}` : base, s.data); f ||= m; } if (a.length > 1) toast(`فُتحت ${a.length} أوراق كملفات منفصلة`); return f; }
   if (ext === 'csv' || ext === 'tsv') return create('sheet', base, fromCsv(await file.text()));
   if (/^(txt|md|text|log)$/.test(ext) || file.type.startsWith('text/plain')) { const t = await file.text(); return create('doc', base, { html: t.split(/\r?\n/).map(l => `<p>${esc(l) || '<br>'}</p>`).join(''), dir: /[\u0600-\u06ff]/.test(t) || !/[a-z]/i.test(t) ? 'rtl' : 'ltr' }); }
-  if (ext === 'doc' || ext === 'xls' || ext === 'ppt') throw new Error('صيغة قديمة. احفظ الملف بصيغة docx أو xlsx أو pptx أولاً');
+  if (/^(doc|dot)$/.test(ext)) throw new Error('هذا الملف ليس وورد حقيقياً رغم اسمه'); if (ext === 'xls' || ext === 'ppt') throw new Error('صيغة قديمة. احفظ الملف بصيغة xlsx أو pptx أولاً');
   throw new Error('هذا النوع غير مدعوم');
 }
 export async function openHome(nav, tab = 'files') {
@@ -66,7 +69,7 @@ export async function openHome(nav, tab = 'files') {
     for (const f of L) try { if (BIG.test(f.name)) last = await link(f); else { const r = await fetch('src?s=' + encodeURIComponent(f.uri)); if (!r.ok) throw new Error('تعذّر فتح الملف'); last = await importFile(new File([await r.blob()], f.name)); } n++; } catch (e) { toast(`${f.name}: ${e.message}`); }
     if (n === 1) open(last); else if (n) { if (isMag(last)) { tab = 'mags'; kind = 'mag'; } refresh(); }
   }
-  function pickFile() { if (Native) return pickNative(); const f = h('input', { type: 'file', multiple: true, accept: '.cbz,.zip,.docx,.xlsx,.xlsm,.pptx,.pdf,.txt,.md,.csv,.tsv,application/pdf,text/plain,text/csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', onchange: async () => { let last, n = 0; for (const x of f.files) try { last = await importFile(x); n++; } catch (e) { toast(`${x.name}: ${e.message}`); } if (n === 1) open(last); else if (n) refresh(); } }); f.click(); }
+  function pickFile() { if (Native) return pickNative(); const f = h('input', { type: 'file', multiple: true, accept: '.cbz,.zip,.doc,.docx,.xlsx,.xlsm,.pptx,.pdf,.txt,.md,.csv,.tsv,application/pdf,text/plain,text/csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', onchange: async () => { let last, n = 0; for (const x of f.files) try { last = await importFile(x); n++; } catch (e) { toast(`${x.name}: ${e.message}`); } if (n === 1) open(last); else if (n) refresh(); } }); f.click(); }
   function add() { menu('جديد', [['spark', 'اطلب من كلود', () => askUi()], ['doc', 'مستند فارغ', () => fresh('doc')], ['sheet', 'جدول فارغ', () => fresh('sheet')], ['slide', 'عرض تقديمي', () => fresh('slide')], ['merge', 'دمج ملفات PDF', () => mergeUi(files, refresh)], ['open', 'فتح ملف من الجهاز', pickFile]]); }
   function opts(m) {
     if (m.uri || m.type === 'mag') return menu(m.name, [['book', 'قراءة', () => open(m)], ['star', m.star ? 'إزالة من المفضلة' : 'إضافة للمفضلة', async () => { m.star = !m.star; await put(m); refresh(); }], m.page > 0 && ['restore', 'البدء من الأول', async () => { m.page = 0; await put(m); refresh(); }], ['edit', 'إعادة التسمية داخل التطبيق', async () => { const n = await ask('اسم الملف', m.name); if (n) { m.name = n; await put(m); refresh(); } }], ['mag', 'تغيير السلسلة', async () => { const n = await ask('اسم السلسلة', m.series || ''); if (n) { m.series = n; m.lib = 1; await put(m); refresh(); } }],

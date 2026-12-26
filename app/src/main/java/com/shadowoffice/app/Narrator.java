@@ -187,11 +187,12 @@ final class Narrator {
 
     private void pump() {
         int empty = 0;
+        long t0 = System.currentTimeMillis();
         while (playing && queued < 2 && !drained) {
             while (nextB < total && nextS >= segs(nextB).size()) {
                 nextB++; nextS = 0;
                 if (sleepChapter && queued + spoken > 0 && chapters.contains(nextB)) { drained = true; break; }
-                if (spoken == 0 && queued == 0 && ++empty > 40) { fail("empty", ""); return; }
+                if (spoken == 0 && queued == 0 && (++empty > 40 || blocks == null && empty > 3 && System.currentTimeMillis() - t0 > 20000)) { fail("empty", ""); return; }
             }
             if (drained || nextB >= total) { drained = true; break; }
             Segments.Seg g = segs(nextB).get(nextS);
@@ -212,7 +213,14 @@ final class Narrator {
             if (i == null || i[0] != gen) return;
             curB = i[1]; curS = i[2];
             int len = Math.max(1, raw2(i[1]));
-            try { emit("at", new JSONObject().put("b", i[1]).put("s", i[2]).put("f", Math.min(1, i[3] / (double) len))); } catch (JSONException ignored) { }
+            List<Segments.Seg> l = segs(i[1]);
+            try { emit("at", new JSONObject().put("b", i[1]).put("s", i[2]).put("a", i[3]).put("z", i[3] + (i[2] < l.size() ? l.get(i[2]).text.length() : 0)).put("f", Math.min(1, i[3] / (double) len))); } catch (JSONException ignored) { }
+        }); }
+        /** الكلمة التي تُنطق الآن. بعض الأصوات لا ترسلها، فتبقى الجملة وحدها مظللة */
+        @Override public void onRangeStart(String s, int from, int to, int frame) { if (cfg.optBoolean("follow", true)) post(() -> {
+            int[] i = id(s);
+            if (i == null || i[0] != gen || !playing) return;
+            try { emit("word", new JSONObject().put("b", i[1]).put("a", i[3] + from).put("z", i[3] + to)); } catch (JSONException ignored) { }
         }); }
         private int raw2(int b) { List<Segments.Seg> l = segs(b); if (l.isEmpty()) return 1; Segments.Seg e = l.get(l.size() - 1); return e.at + e.text.length(); }
         private void next(String s, boolean ok) { post(() -> {

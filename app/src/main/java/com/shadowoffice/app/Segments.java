@@ -68,6 +68,7 @@ final class Segments {
                 if (!x.isEmpty()) {
                     Seg g = new Seg();
                     g.text = x; g.at = s;
+                    while (g.at < t.length() && t.charAt(g.at) == ' ') g.at++;
                     String l = lang(x, latin);
                     boolean num = l == null && x.chars().anyMatch(Character::isDigit);
                     g.lang = l != null ? l : last != null ? last : "ar";

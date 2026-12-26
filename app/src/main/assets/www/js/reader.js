@@ -6,7 +6,7 @@ import { exportDoc } from './writer.js';
 import { pages, srcOf, nextOf, innerList, margins, parse } from './library.js';
 import { importFile } from './home.js';
 import { nar, step, voicesUi, whyUi, exportUi } from './speech.js';
-import { draw as drawAnn, overlay, editor, stamp } from './annot.js';
+import { draw as drawAnn, lines, overlay, editor, stamp } from './annot.js';
 import { call } from './native.js';
 import { FILTERS, EFFECTS, filterOf, effectOf } from './filters.js';
 
@@ -32,14 +32,28 @@ export async function openReader(meta, nav) {
   const bmBtn = ib('mark2', 'علامة على الصفحة', () => mark());
   const top = h('header', { class: 'bar rd-top' }, ib('back', 'رجوع', () => ed ? penMode(false) : nav.back()), h('h1', {}, raw(meta.name)), ...(meta.type === 'pdf' ? [ib('search', 'بحث في الملف', () => finder())] : []), shBtn, bmBtn, ib('list', 'الفهرس والعلامات', () => toc()));
   const bottom = h('footer', { class: 'rd-bot' }, h('div', { class: 'rd-seek' }, range, label),
-    h('div', { class: 'rd-tools' }, tool('filter', 'الفلاتر', filtersUi), tool('page', 'التقليب', effectsUi), ...(meta.type === 'pdf' ? [tool('pen', 'أدوات', () => penMode(true))] : []), isPdf ? tool('view', 'العرض', viewUi) : tool('text', 'الخط', fontUi), tool('auto', 'تلقائي', autoTurn), isMag ? tool('mag', 'الفصل التالي', () => following(true)) : tool('voice', 'صوت', voice)));
+    h('div', { class: 'rd-tools' }, tool('filter', 'الفلاتر', filtersUi), tool('page', 'التقليب', effectsUi), ...(meta.type === 'pdf' ? [tool('pen', 'أدوات', () => penMode(true))] : []), isPdf ? tool('view', 'العرض', viewUi) : tool('text', 'الخط', fontUi), tool('auto', 'تلقائي', autoTurn), ...(isMag ? [tool('mag', 'الفصل التالي', () => following(true))] : []), tool('voice', 'صوت', voice)));
   const root = h('main', { class: 'reader' + (isMag ? ' magr' : '') }, stage, top, bottom);
   function tool(i, t, fn) { return h('button', { type: 'button', onclick: fn, html: icon(i) + `<span>${tr(t)}</span>` }); }
 
   // ---- القراءة بصوت ----
   const LEAF = 'p,h1,h2,h3,li,td,th,blockquote'; let lit = -1, seenP = -1, says = 0; const clean1 = x => x.textContent.replace(/\s+/g, ' ').trim();
-  const leaves = e => $$(LEAF, e.inner).filter(x => !x.querySelector(LEAF) && x.textContent.trim());
-  const glow = i => { lit = i; if (isPdf) return; for (const e of [A, B]) leaves(e).forEach((x, k) => x.classList.toggle('lit', k === i)); };
+  const leaves = e => e.leaves ||= $$(LEAF, e.inner).filter(x => !x.querySelector(LEAF) && x.textContent.trim());
+  // ---- تظليل الجملة والكلمة أثناء القراءة ----
+  const bookId = isMag ? 'mag:' + (meta.uri ? srcOf(meta) : '') : meta.id, bub = () => (meta.bub ?? mem.bub) === 'rtl', HLS = window.CSS?.highlights && window.Highlight, saidW = new Map(); let spoke = null, sayN = 0;
+  root.classList.toggle('nohl', !HLS);
+  // مدى داخل فقرة: المواضع محسوبة على النص بعد ضم المسافات، مثل ما يُرسل إلى الصوت
+  const rangeOf = (x, a, z) => { const w = document.createTreeWalker(x, 4), r = document.createRange(); let n = 0, gap = false, on = false, any = false; while (w.nextNode()) { const t = w.currentNode.data; for (let i = 0; i < t.length; i++) { if (/\s/.test(t[i])) { gap = any; continue; } if (gap) { n++; gap = false; } any = true; if (n >= z) { return on ? r : null; } if (n >= a) { if (!on) { r.setStart(w.currentNode, i); on = true; } r.setEnd(w.currentNode, i + 1); } n++; } } return on ? r : null; };
+  const wordsAt = p => { if (!saidW.has(p)) { const j = call('pageWords', bookId, p, bub()).then(t => JSON.parse(t)).catch(() => []); saidW.set(p, j); if (saidW.size > 8) saidW.delete(saidW.keys().next().value); } return saidW.get(p); };
+  async function say(e, word) {
+    if (S.follow === false || dead) return unsay(); const k = ++sayN;
+    if (!isPdf) { if (!HLS) return; const L = [A, B].map(x => leaves(x)[e.b]).filter(Boolean).map(x => rangeOf(x, e.a, e.z)).filter(Boolean); CSS.highlights.set(word ? 'sayw' : 'say', new Highlight(...L)); if (!word) CSS.highlights.delete('sayw'); return; }
+    const w = await wordsAt(e.b); if (k !== sayN || dead || !nar.active) return; let n = 0; const L = []; for (const x of w) { if (n < e.z && n + x[4].length > e.a) L.push(x); n += x[4].length + 1; }
+    const old = spoke?.p; spoke = word && spoke?.p === e.b ? { ...spoke, w: L } : { p: e.b, s: lines(L), w: [] }; if (old != null && old !== e.b) relayer(old); relayer(e.b);
+    if (strip && L.length) { const s = scroller.children[e.b], y = s.offsetTop + L[0][1] / 1000 * s.offsetWidth; if (y < scroller.scrollTop + 70 || y > scroller.scrollTop + H * .72) scroller.scrollTo({ top: Math.max(0, y - H * .3), behavior: 'smooth' }); }
+  }
+  function unsay() { sayN++; if (HLS) { CSS.highlights.delete('say'); CSS.highlights.delete('sayw'); } if (spoke) { const p = spoke.p; spoke = null; relayer(p); } }
+  const glow = i => { lit = i; if (isPdf) return; for (const e of [A, B]) leaves(e).forEach((x, k) => x.classList.toggle('lit', k === i && S.follow !== false)); };
   // صفحة موضع معين داخل الفقرة، لأن الفقرة الطويلة قد تمتد على صفحتين
   const pageAt = (x, f) => {
     let r = x.getBoundingClientRect(); if (f > 0) { let n = Math.floor(x.textContent.length * f); const w = document.createTreeWalker(x, 4); while (w.nextNode()) { const l = w.currentNode.length; if (n < l) { const g = document.createRange(); g.setStart(w.currentNode, n); g.setEnd(w.currentNode, Math.min(l, n + 1)); const q = g.getClientRects()[0]; if (q) r = q; break; } n -= l; } } else r = x.getClientRects()[0] || r;
@@ -55,23 +69,26 @@ export async function openReader(meta, nav) {
   }
   function hear(e) {
     if (dead) return;
-    if (e.type === 'at') { at = e; meta.say = { b: e.b, s: e.s }; if (Date.now() - says > 4000) { says = Date.now(); put(meta); } if (!document.hidden) follow(); }
-    if (e.type === 'state') { player.hidden = !e.active; root.classList.toggle('talking', e.active); pb.innerHTML = icon(e.playing ? 'pause' : 'play'); pb.title = tr(e.playing ? 'إيقاف مؤقت' : 'تشغيل'); pb.setAttribute('aria-label', pb.title); voiceBtn()?.classList.toggle('on', e.active); Native?.keepOn(!e.playing); Native?.volKeys?.(!e.active && isPdf && !!S.vol); if (!e.active) { glow(-1); seenP = -1; } put(meta); }
+    if (e.type === 'at') { at = e; meta.say = { b: e.b, s: e.s }; if (Date.now() - says > 4000) { says = Date.now(); put(meta); } if (!document.hidden) { follow(); say(e); } }
+    if (e.type === 'word' && !document.hidden) say(e, true);
+    if (e.type === 'state') { player.hidden = !e.active; root.classList.toggle('talking', e.active); pb.innerHTML = icon(e.playing ? 'pause' : 'play'); pb.title = tr(e.playing ? 'إيقاف مؤقت' : 'تشغيل'); pb.setAttribute('aria-label', pb.title); voiceBtn()?.classList.toggle('on', e.active); Native?.keepOn(!e.playing); Native?.volKeys?.(!e.active && isPdf && !!S.vol); if (!e.active) { glow(-1); unsay(); seenP = -1; } put(meta); }
     if (e.type === 'end') { delete meta.say; put(meta); toast('انتهت القراءة'); if (meta.lib) following(); }
     if (e.type === 'sleep') toast('توقفت القراءة حسب المؤقت'); if (e.type === 'fail') whyUi(e);
   }
-  const awake = () => { if (!document.hidden && nar.active) follow(true); };
+  const awake = () => { if (!document.hidden && nar.active) { follow(true); if (at) say(at); } };
   const chapterBlocks = () => isPdf ? (heads || []).map(x => x.p) : leaves(A).map((x, i) => x.closest('h1,h2,h3') ? i : -1).filter(i => i >= 0);
-  function speakFrom(b, s = 0) { nar.on = hear; seenP = -1; nar.start({ title: meta.name, blocks: isPdf ? null : leaves(A).map(clean1), n: N, pdf: isPdf ? meta.id : '', b, s, chapters: chapterBlocks() }); if (!layers.length) show(false); }
+  function speakFrom(b, s = 0) { nar.on = hear; seenP = -1; nar.start({ title: meta.name, blocks: isPdf ? null : leaves(A).map(clean1), n: N, pdf: isPdf ? bookId : '', rtl: bub(), b, s, chapters: chapterBlocks() }); if (!layers.length) show(false); at = null; if (isPdf) setTimeout(() => { if (!at && nar.active && !dead) toast('يبحث عن الكلام في الصفحة…'); }, 1200); }
   const here = () => { if (isPdf) return pn(page); const L = leaves(A), i = L.findIndex(x => pageAt(x, 0) >= page); return i < 0 ? 0 : i; };
   function voice() {
-    if (isPdf && !Native) return toast('قراءة PDF بصوت تعمل داخل تطبيق الأندرويد فقط'); const live = nar.active, saved = meta.say, box = h('div', {});
+    if (isMag && (!Native || !meta.uri)) return toast('قراءة الكوميكس بصوت تعمل داخل تطبيق الأندرويد فقط'); if (isPdf && !Native) return toast('قراءة PDF بصوت تعمل داخل تطبيق الأندرويد فقط'); const live = nar.active, saved = meta.say, box = h('div', {});
     const sleep = h('div', { class: 'chips wrap' }, [[0, 'بدون'], [15, '15 دقيقة'], [30, '30 دقيقة'], [45, '45 دقيقة'], [60, 'ساعة'], ...(chapterBlocks().length ? [[-1, 'نهاية الفصل']] : [])].map(([m, t]) => h('button', { type: 'button', class: 'chip', onclick: e => { nar.sleep(m); toast(m ? `تتوقف القراءة ${m < 0 ? 'في نهاية الفصل' : 'بعد ' + t}` : 'أُلغي المؤقت'); $$('.on', e.currentTarget.parentNode).forEach(x => x.classList.remove('on')); e.currentTarget.classList.add('on'); } }, t)));
-    const close = sheet('القراءة بصوت', !live && h('div', { class: 'col' }, saved && (saved.b || saved.s) ? h('button', { class: 'btn primary', type: 'button', onclick: () => { close(); speakFrom(saved.b, saved.s); } }, 'أكمل من حيث توقفت') : '', h('button', { class: 'btn' + (saved && (saved.b || saved.s) ? '' : ' primary'), type: 'button', onclick: () => { close(); speakFrom(here()); } }, 'اقرأ من هذه الصفحة')), step('السرعة', 'rate', .1, .5, 2.5), step('النبرة', 'pitch', .1, .6, 1.6), h('div', { class: 'menu' }, h('button', { type: 'button', onclick: () => { close(); voicesUi(); } }, h('i', { html: icon('voice') }), 'اختيار الأصوات'), h('button', { type: 'button', onclick: () => { close(); audio2(); } }, h('i', { html: icon('save') }), 'حفظ كملف صوتي')), live ? h('h3', {}, 'مؤقت النوم') : '', live ? sleep : '', !isPdf && h('p', { class: 'hint' }, 'اضغط مطولاً على أي فقرة لتبدأ القراءة منها.'));
+    const close = sheet('القراءة بصوت', !live && h('div', { class: 'col' }, saved && (saved.b || saved.s) ? h('button', { class: 'btn primary', type: 'button', onclick: () => { close(); speakFrom(saved.b, saved.s); } }, 'أكمل من حيث توقفت') : '', h('button', { class: 'btn' + (saved && (saved.b || saved.s) ? '' : ' primary'), type: 'button', onclick: () => { close(); speakFrom(here()); } }, 'اقرأ من هذه الصفحة')), step('السرعة', 'rate', .1, .5, 2.5), step('النبرة', 'pitch', .1, .6, 1.6),
+      h('label', { class: 'switch' }, h('span', {}, 'تظليل الكلام أثناء القراءة'), h('input', { type: 'checkbox', ...(S.follow !== false ? { checked: true } : {}), onchange: e => { setS({ follow: e.target.checked }); if (!e.target.checked) { unsay(); glow(-1); } else if (at && nar.active) { glow(at.b); say(at); } nar.config(); } })),
+      isPdf && h('h3', {}, 'ترتيب الكلام في الكوميكس'), isPdf && h('div', { class: 'chips wrap' }, [['ltr', 'من اليسار (كوميكس)'], ['rtl', 'من اليمين (مانغا)']].map(([k, t]) => h('button', { type: 'button', class: 'chip' + ((k === 'rtl') === bub() ? ' on' : ''), onclick: e => { if ((k === 'rtl') === bub()) return; keep({ bub: k }); saidW.clear(); $$('.on', e.currentTarget.parentNode).forEach(x => x.classList.remove('on')); e.currentTarget.classList.add('on'); if (nar.active) { const b = at?.b ?? here(); close(); speakFrom(b); } } }, t))), h('div', { class: 'menu' }, h('button', { type: 'button', onclick: () => { close(); voicesUi(); } }, h('i', { html: icon('voice') }), 'اختيار الأصوات'), h('button', { type: 'button', onclick: () => { close(); audio2(); } }, h('i', { html: icon('save') }), 'حفظ كملف صوتي')), live ? h('h3', {}, 'مؤقت النوم') : '', live ? sleep : '', !isPdf && h('p', { class: 'hint' }, 'اضغط مطولاً على أي فقرة لتبدأ القراءة منها.'));
   }
   function audio2() {
     if (nar.playing) nar.cmd('pause');
-    if (isPdf) { const p = pn(page), c = (heads || []).filter(x => x.p <= p).pop(), e = c && ((heads.find(x => x.p > c.p)?.p ?? N) - 1), o = [{ t: `صفحة ${p + 1}`, src: { pdf: meta.id, from: p, to: p } }]; if (c) o.push({ t: c.t, src: { pdf: meta.id, from: c.p, to: e } }); for (const n of [10, 25]) if (p + n < N) o.push({ t: `الصفحات ${p + 1}-${p + n}`, src: { pdf: meta.id, from: p, to: p + n - 1 } }); if (N <= 80) o.push({ t: 'الملف كله', src: { pdf: meta.id, from: 0, to: N - 1 } }); return exportUi(meta.name, o); }
+    if (isPdf) { const p = pn(page), c = (heads || []).filter(x => x.p <= p).pop(), e = c && ((heads.find(x => x.p > c.p)?.p ?? N) - 1), o = [{ t: `صفحة ${p + 1}`, src: { pdf: bookId, rtl: bub(), from: p, to: p } }]; if (c) o.push({ t: c.t, src: { pdf: bookId, rtl: bub(), from: c.p, to: e } }); for (const n of [10, 25]) if (p + n < N) o.push({ t: `الصفحات ${p + 1}-${p + n}`, src: { pdf: bookId, rtl: bub(), from: p, to: p + n - 1 } }); if (N <= 80) o.push({ t: 'الملف كله', src: { pdf: bookId, rtl: bub(), from: 0, to: N - 1 } }); return exportUi(meta.name, o); }
     const L = leaves(A).map(clean1), C = chapterBlocks(), i = here(), len = a => a.reduce((x, y) => x + y.length, 0), o = [], s = C.filter(x => x <= i).pop(); if (s != null) { const e = C.find(x => x > s) ?? L.length, a = L.slice(s, e); o.push({ t: L[s].slice(0, 40), src: { blocks: a }, chars: len(a) }); } o.push({ t: 'الملف كله', src: { blocks: L }, chars: len(L) }); exportUi(meta.name, o);
   }
 
@@ -132,9 +149,9 @@ export async function openReader(meta, nav) {
   }
   // ---- الإضافات فوق صفحات PDF ----
   let ed = null, found = null;
-  const marksOf = p => (found?.L || []).flatMap((m, i) => m.p === p ? m.r.map(r => [...r, i === found.i]) : []);
+  const marksOf = p => (spoke?.p === p ? [...spoke.s.map(r => [...r.slice(0, 4), 2]), ...lines(spoke.w).map(r => [...r.slice(0, 4), 3])] : []).concat((found?.L || []).flatMap((m, i) => m.p === p ? m.r.map(r => [...r, i === found.i]) : []));
   function layer(im) {
-    if (meta.type !== 'pdf') return; const p = im._i, box = im.parentNode, has = meta.ann?.[p]?.length || marksOf(p).length; let s = im._svg;
+    if (!isPdf) return; const p = im._i, box = im.parentNode, has = meta.ann?.[p]?.length || marksOf(p).length; let s = im._svg;
     if (!has && !ed) { s?.remove(); im._svg = null; return; } if (!box || !im.naturalWidth) return;
     if (!s) { s = im._svg = overlay(im.naturalHeight / im.naturalWidth); s.dataset.p = p; } if (s.parentNode !== box) box.append(s);
     if (strip) Object.assign(s.style, { width: im.style.width || '100%', height: im.offsetHeight + 'px', left: 0, right: 0, top: 0, transform: im.style.transform }); else for (const k of ['width', 'height', 'left', 'top', 'clipPath']) s.style[k] = im.style[k];

@@ -9,6 +9,7 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.pdf.PdfRenderer;
@@ -74,6 +75,7 @@ public class MainActivity extends Activity {
     private Narrator nar;
     private File pendingFile;
     private volatile String readId;
+    private volatile boolean readRtl;
     private Updater updater;
     private long left;
     private boolean away;
@@ -93,7 +95,7 @@ public class MainActivity extends Activity {
         nar = Narrator.get(this);
         nar.host = new Narrator.Host() {
             @Override public void event(String j) { js("window.speechEvent&&speechEvent(" + j + ")"); }
-            @Override public String page(int p) { String id = readId; return id == null ? "" : PdfTools.text(getApplicationContext(), MainActivity.this::pdfIn, id, p); }
+            @Override public String page(int p) { String id = readId; return id == null ? "" : PdfTools.join(said(id, p, readRtl)); }
         };
         secure();
         if (Build.VERSION.SDK_INT >= 30) {
@@ -255,6 +257,27 @@ public class MainActivity extends Activity {
         }
     }
     private InputStream pdfIn(String id) throws IOException { String s = links.get(id); return s == null ? new FileInputStream(pdfFile(id)) : lib.stream(s); }
+
+    /** كلمات صفحة للقراءة بصوت: من نص الملف، أو من صورة الصفحة. id هو ملف PDF أو "mag:" ثم مصدر المجلة */
+    private JSONArray said(String id, int p, boolean rtl) {
+        try {
+            boolean mag = id.startsWith("mag:");
+            String key = id + '|' + p + '|' + rtl;
+            JSONArray a = Ocr.cached(key);
+            if (a != null) return a;
+            if (!mag && (a = PdfTools.list(getApplicationContext(), this::pdfIn, id, p)) != null) return a;
+            byte[] b = mag ? lib.page(id.substring(4), p) : page(id, p, 1600);
+            if (b == null) return new JSONArray();
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(b, 0, b.length, o);
+            o.inJustDecodeBounds = false;
+            for (o.inSampleSize = 1; o.outWidth / o.inSampleSize > 2600 || (long) o.outWidth * o.outHeight / o.inSampleSize / o.inSampleSize > 14000000L; ) o.inSampleSize *= 2;
+            Bitmap m = BitmapFactory.decodeByteArray(b, 0, b.length, o);
+            if (m == null) return new JSONArray();
+            try { return Ocr.read(getApplicationContext(), key, m, rtl); } finally { m.recycle(); }
+        } catch (Exception | OutOfMemoryError | LinkageError e) { android.util.Log.e("Shadow", "ocr", e); return new JSONArray(); }
+    }
 
     private byte[] page(String id, int i, int w) {
         synchronized (pdfLock) {
@@ -453,7 +476,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void lockRemove(String job) { runOnUiThread(() -> lock.remove(ok -> { secure(); reply(job, ok); })); }
 
         // ---- القراءة بصوت ----
-        @JavascriptInterface public void speakLoad(String json, String pdf) { readId = pdf.isEmpty() ? null : pdf; nar.load(json); }
+        @JavascriptInterface public void speakLoad(String json, String pdf) { try { readRtl = new JSONObject(json).optBoolean("rtl"); } catch (Exception ignored) { } readId = pdf.isEmpty() ? null : pdf; nar.load(json); }
         @JavascriptInterface public void speakCmd(String c) { nar.cmd(c); }
         @JavascriptInterface public void speakGo(int block) { nar.go(block); }
         @JavascriptInterface public void speakConfig(String json) { nar.config(json); }
@@ -470,7 +493,9 @@ public class MainActivity extends Activity {
                 try {
                     JSONObject o = new JSONObject(json);
                     JSONArray b = o.optJSONArray("blocks");
-                    if (b == null) { b = new JSONArray(); for (int p = o.getInt("from"); p <= o.getInt("to"); p++) b.put(PdfTools.text(getApplicationContext(), MainActivity.this::pdfIn, o.getString("pdf"), p)); }
+                    AudioExport.cancel = false;
+                    if (b == null) { b = new JSONArray(); for (int p = o.getInt("from"); p <= o.getInt("to"); p++) { if (AudioExport.cancel) break; b.put(PdfTools.join(said(o.getString("pdf"), p, o.optBoolean("rtl")))); } }
+                    if (AudioExport.cancel) { reply(job, "{\"error\":\"cancel\"}"); return; }
                     r = AudioExport.run(getApplicationContext(), nar, b, new File(getCacheDir(), "audio.m4a"), p -> js("window.audioProgress&&audioProgress(" + p + ")"));
                 } catch (Throwable e) { r = "{\"error\":\"file\"}"; }
                 reply(job, r);
@@ -523,10 +548,11 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void pdfMake(String job, String out, String parts) { new Thread(() -> reply(job, PdfTools.make(getApplicationContext(), MainActivity.this::pdfIn, lib.local(out), parts))).start(); }
+        @JavascriptInterface public void pageWords(String job, String id, int page, boolean rtl) { new Thread(() -> reply(job, said(id, page, rtl).toString())).start(); }
         @JavascriptInterface public void pdfWords(String job, String id, int page) { new Thread(() -> reply(job, PdfTools.wordsOf(getApplicationContext(), MainActivity.this::pdfIn, id, page))).start(); }
         @JavascriptInterface public void pdfFind(String job, String id, String q, int from, int to) { new Thread(() -> reply(job, PdfTools.find(getApplicationContext(), MainActivity.this::pdfIn, id, q, from, to))).start(); }
         @JavascriptInterface public void pdfStamp(String job, String id, String out, String json) { new Thread(() -> reply(job, PdfTools.stamp(getApplicationContext(), MainActivity.this::pdfIn, id, lib.local(out), json))).start(); }
-        @JavascriptInterface public void pdfText(String job, String id, int page) { new Thread(() -> reply(job, PdfTools.text(getApplicationContext(), MainActivity.this::pdfIn, id, page))).start(); }
+        @JavascriptInterface public void pdfText(String job, String id, int page) { new Thread(() -> reply(job, PdfTools.join(PdfTools.list(getApplicationContext(), MainActivity.this::pdfIn, id, page)))).start(); }
         @JavascriptInterface public int pdfOpen(String id) { return openPdf(id); }
         @JavascriptInterface public void pdfBegin(String id) { closePdf(); pdfFile(id).delete(); }
         @JavascriptInterface public void pdfChunk(String id, String data) {

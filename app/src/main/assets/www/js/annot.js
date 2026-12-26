@@ -8,7 +8,7 @@ const NS = 'http://www.w3.org/2000/svg', el = (t, a) => { const e = document.cre
 const path = p => p.length < 2 ? `M${p[0][0]} ${p[0][1]}l.1 0` : 'M' + p.map(q => q.join(' ')).join('L'), HL = ['#ffe94a', '#a6ee8f', '#8fe3f5', '#ffb3d1', '#ffc27a'], INK = ['#1a1b18', '#1f4fd1', '#c62828', '#2e7d32', '#7a3fb5'];
 
 export function draw(svg, items, extra) {
-  svg.replaceChildren(); for (const r of extra || []) svg.append(el('rect', { x: r[0] - 2, y: r[1] - 2, width: r[2] + 4, height: r[3] + 4, rx: 3, fill: r[4] ? '#ff8a00' : '#ffd54a', 'fill-opacity': r[4] ? .6 : .45 }));
+  svg.replaceChildren(); for (const r of extra || []) svg.append(el('rect', { x: r[0] - 2, y: r[1] - 2, width: r[2] + 4, height: r[3] + 4, rx: 3, ...(r[4] === 2 ? { fill: '#ffe94a', 'fill-opacity': .4, class: 'say' } : r[4] === 3 ? { fill: '#ff8a00', 'fill-opacity': .5, class: 'sayw' } : { fill: r[4] ? '#ff8a00' : '#ffd54a', 'fill-opacity': r[4] ? .6 : .45 }) }));
   (items || []).forEach((x, i) => {
     let e; if (x.k === 'hl') { e = el('g', { fill: x.c, style: 'mix-blend-mode:multiply' }); for (const r of x.r) e.append(el('rect', { x: r[0], y: r[1], width: r[2], height: r[3], rx: 2 })); }
     else if (x.k === 'ink') e = el('path', { d: path(x.p), fill: 'none', stroke: x.c, 'stroke-width': x.w, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', ...(x.m ? { 'stroke-opacity': .5, style: 'mix-blend-mode:multiply' } : {}) });
@@ -17,6 +17,8 @@ export function draw(svg, items, extra) {
     e.dataset.i = i; svg.append(e);
   });
 }
+// كلمات متتالية إلى مستطيل لكل سطر
+export const lines = L => { const o = []; for (const w of L) { const l = o[o.length - 1]; if (l && Math.min(l[1] + l[3], w[1] + w[3]) - Math.max(l[1], w[1]) > Math.min(l[3], w[3]) * .5) { const r = Math.max(l[0] + l[2], w[0] + w[2]), b = Math.max(l[1] + l[3], w[1] + w[3]); l[0] = Math.min(l[0], w[0]); l[1] = Math.min(l[1], w[1]); l[2] = r - l[0]; l[3] = b - l[1]; } else o.push(w.slice(0, 4)); } return o; };
 export const overlay = ratio => el('svg', { viewBox: `0 0 1000 ${(1000 * ratio).toFixed(1)}`, class: 'ann', preserveAspectRatio: 'none' });
 export function cleanAnn(a) {
   const n = (v, d = 0) => Number.isFinite(+v) ? +v : d, c = v => /^#[0-9a-f]{6}$/i.test(v) ? v : '#1a1b18', pts = p => (Array.isArray(p) ? p : []).slice(0, 5000).map(q => [n(q?.[0]), n(q?.[1])]), o = {};
@@ -31,7 +33,6 @@ export function editor(ctx) {
   const load = p => { if (!words.has(p)) words.set(p, Native ? call('pdfWords', meta.id, p).then(t => { const w = JSON.parse(t); words.set(p, w); return w; }) : Promise.resolve([])); return words.get(p); };
   const at = e => { for (const s of ctx.svgs()) { const r = s.getBoundingClientRect(); if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return { s, p: +s.dataset.p, x: +((e.clientX - r.left) / r.width * 1000).toFixed(1), y: +((e.clientY - r.top) / r.width * 1000).toFixed(1) }; } return null; };
   const near = (W, x, y) => { let b = -1, d = 26; W.forEach((w, i) => { const dx = Math.max(w[0] - x, 0, x - w[0] - w[2]), dy = Math.max(w[1] - y, 0, y - w[1] - w[3]), q = Math.hypot(dx, dy * 1.6); if (q < d) { d = q; b = i; } }); return b; };
-  const lines = L => { const o = []; for (const w of L) { const l = o[o.length - 1]; if (l && Math.min(l[1] + l[3], w[1] + w[3]) - Math.max(l[1], w[1]) > Math.min(l[3], w[3]) * .5) { const r = Math.max(l[0] + l[2], w[0] + w[2]), b = Math.max(l[1] + l[3], w[1] + w[3]); l[0] = Math.min(l[0], w[0]); l[1] = Math.min(l[1], w[1]); l[2] = r - l[0]; l[3] = b - l[1]; } else o.push(w.slice(0, 4)); } return o; };
   const hit = (q, all) => { const L = meta.ann?.[q.p] || []; for (let i = L.length - 1; i >= 0; i--) { const x = L[i]; if (!all && x.k !== 'txt' && x.k !== 'sig') continue; const pad = 14; if (x.k === 'ink') { if (x.p.some(p => Math.hypot(p[0] - q.x, p[1] - q.y) < pad + x.w / 2)) return i; continue; } if (x.k === 'hl') { if (x.r.some(r => q.x > r[0] - 4 && q.x < r[0] + r[2] + 4 && q.y > r[1] - 4 && q.y < r[1] + r[3] + 4)) return i; continue; } const b = boxOf(x, q.s, i); if (q.x > b[0] - pad && q.x < b[0] + b[2] + pad && q.y > b[1] - pad && q.y < b[1] + b[3] + pad) return i; } return -1; };
   function frame() { for (const s of ctx.svgs()) { s.querySelectorAll('.frame').forEach(x => x.remove()); if (sel && +s.dataset.p === sel.p && meta.ann?.[sel.p]?.[sel.i]) { const b = boxOf(meta.ann[sel.p][sel.i], s, sel.i), f = el('g', { class: 'frame' }); f.append(el('rect', { x: b[0] - 6, y: b[1] - 6, width: b[2] + 12, height: b[3] + 12, fill: 'none', stroke: '#80632f', 'stroke-width': 3, 'stroke-dasharray': '10 7' }), el('circle', { cx: b[0] + b[2] + 6, cy: b[1] + b[3] + 6, r: 15, fill: '#dfee4e', stroke: '#1c1d1a', 'stroke-width': 3 })); s.append(f); } } paint(); }
   const live = x => { const s = ctx.svgs().find(v => +v.dataset.p === cur.p); draw(s, [...(meta.ann?.[cur.p] || []), x]); };

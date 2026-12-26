@@ -5,7 +5,7 @@ import { settings as S, setS } from './db.js';
 import { call } from './native.js';
 
 export const split = t => { const o = []; let at = 0; t = t.replace(/\s+/g, ' ').trim(); for (const s of t.match(/[^.!?؟؛…]+[.!?؟؛…]*\s*/g) || []) { if (/[\p{L}\d]/u.test(s)) o.push({ t: s, at }); at += s.length; } return o; };
-const cfg = () => JSON.stringify({ rate: S.rate || 1, pitch: S.pitch || 1, voices: S.voices || {} });
+const cfg = () => JSON.stringify({ rate: S.rate || 1, pitch: S.pitch || 1, voices: S.voices || {}, follow: S.follow !== false });
 
 // بديل المتصفح: نفس الأحداث
 const web = (() => {
@@ -20,7 +20,7 @@ const web = (() => {
 
 export const nar = {
   active: false, playing: false, on: null,
-  start(o) { window.speechEvent = e => { if (e.type === 'state') { nar.active = e.active; nar.playing = e.playing; } nar.on?.(e); }; if (Native) { Native.speakConfig(cfg()); Native.speakLoad(JSON.stringify({ title: o.title, blocks: o.blocks, n: o.n, b: o.b, s: o.s, chapters: o.chapters || [] }), o.pdf || ''); } else { web.bind(window.speechEvent); web.load(o); } },
+  start(o) { window.speechEvent = e => { if (e.type === 'state') { nar.active = e.active; nar.playing = e.playing; } nar.on?.(e); }; if (Native) { Native.speakConfig(cfg()); Native.speakLoad(JSON.stringify({ title: o.title, blocks: o.blocks, n: o.n, b: o.b, s: o.s, rtl: !!o.rtl, chapters: o.chapters || [] }), o.pdf || ''); } else { web.bind(window.speechEvent); web.load(o); } },
   cmd(c) { Native ? Native.speakCmd(c) : web.cmd(c); }, go(b) { Native ? Native.speakGo(b) : web.go(b); }, sleep(m) { Native ? Native.speakSleep(m) : web.sleep(m); },
   config() { Native?.speakConfig(cfg()); },
 };
@@ -42,7 +42,7 @@ export async function voicesUi() {
   }; draw();
 }
 
-const WHY = { lang: l => `صوت اللغة (${nm(LN, l)}) غير موجود في جهازك.`, engine: () => 'محرك الكلام غير متوفر أو متوقف في جهازك.', voice: () => 'الصوت المختار لا يعمل. إذا كان يحتاج إنترنت فتأكد من الاتصال، أو اختر صوتاً آخر.', empty: () => 'صفحات هذا الملف صور، مثل الكوميكس والكتب المصوّرة، ولا يوجد فيها نص يمكن قراءته.', file: () => 'تعذّر تجهيز الملف الصوتي. قد تكون المساحة ممتلئة.' };
+const WHY = { lang: l => `صوت اللغة (${nm(LN, l)}) غير موجود في جهازك.`, engine: () => 'محرك الكلام غير متوفر أو متوقف في جهازك.', voice: () => 'الصوت المختار لا يعمل. إذا كان يحتاج إنترنت فتأكد من الاتصال، أو اختر صوتاً آخر.', empty: () => 'لم أجد كلاماً يمكن قراءته. قراءة الكلام من داخل الصور تعمل مع الإنجليزية واللغات القريبة منها فقط، وليس مع العربية.', file: () => 'تعذّر تجهيز الملف الصوتي. قد تكون المساحة ممتلئة.' };
 export function whyUi(e) { const close = sheet('توقفت القراءة', h('p', {}, (WHY[e.why || e.error] || WHY.engine)(e.lang)), !/empty|file/.test(e.why || e.error) && h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: () => { close(); Native?.voiceSettings(); } }, 'إعدادات الأصوات'), h('button', { class: 'btn', type: 'button', onclick: () => { close(); voicesUi(); } }, 'اختيار صوت'))); }
 
 // حفظ كملف صوتي. src: قائمة خيارات [العنوان، نص الكتل أو {pdf, from, to}، عدد الحروف التقريبي]

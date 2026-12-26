@@ -16,6 +16,9 @@ android {
         // المفتاح الخاص يأتي من GitHub Secrets ولا يُحفظ في المستودع
         if (System.getenv('KEY_FILE')) owner { storeFile file(System.getenv('KEY_FILE')); storePassword System.getenv('KEY_PASS'); keyAlias 'shadow'; keyPassword System.getenv('KEY_PASS') }
     }
+    // حروف الأجهزة الفعلية، و x86_64 للمحاكي
+    defaultConfig { ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' } }
+    packagingOptions { jniLibs { useLegacyPackaging true } }
     buildTypes {
         debug { signingConfig signingConfigs.testing; minifyEnabled true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro' }
         release { signingConfig(signingConfigs.findByName('owner') ?: signingConfigs.testing); minifyEnabled true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro' }
@@ -26,4 +29,6 @@ android {
 dependencies {
     implementation 'com.tom-roush:pdfbox-android:2.0.27.0'
     implementation 'com.github.junrar:junrar:8.1.2'
+    // التعرف على النص داخل الصور، والنموذج داخل التطبيق فلا يحتاج إنترنت
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
 }
