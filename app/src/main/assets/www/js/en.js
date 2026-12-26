@@ -544,7 +544,7 @@ export const EN = {
   "صوت اللغة ({0}) غير موجود في جهازك.": "Your device has no voice for this language ({0}).",
   "محرك الكلام غير متوفر أو متوقف في جهازك.": "The speech engine is missing or turned off on your device.",
   "الصوت المختار لا يعمل. إذا كان يحتاج إنترنت فتأكد من الاتصال، أو اختر صوتاً آخر.": "The chosen voice isn’t working. If it needs internet, check your connection, or pick another voice.",
-  "لا يوجد نص يمكن قراءته. قد تكون الصفحات صوراً.": "There is no text to read. The pages may be images.",
+  "صفحات هذا الملف صور، مثل الكوميكس والكتب المصوّرة، ولا يوجد فيها نص يمكن قراءته.": "The pages of this file are images, like comics and scanned books, so there is no text to read.",
   "تعذّر تجهيز الملف الصوتي. قد تكون المساحة ممتلئة.": "Could not create the audio file. Storage may be full.",
   "توقفت القراءة": "Reading stopped",
   "إعدادات الأصوات": "Voice settings",

@@ -9,6 +9,9 @@ import android.text.TextDirectionHeuristics;
 import android.text.TextPaint;
 
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader;
+import com.tom_roush.pdfbox.cos.COSBase;
+import com.tom_roush.pdfbox.cos.COSDictionary;
+import com.tom_roush.pdfbox.cos.COSName;
 import com.tom_roush.pdfbox.io.MemoryUsageSetting;
 import com.tom_roush.pdfbox.pdmodel.PDDocument;
 import com.tom_roush.pdfbox.pdmodel.PDPage;
@@ -82,12 +85,44 @@ final class PdfTools {
             s.setStartPage(page + 1);
             s.setEndPage(page + 1);
             String t = s.getText(cur);
+            if (letters(t) < 80 && pictures()) return ""; // رقم صفحة أو عنوان مكرر فوق صورة، وليس محتوى
             if (!rtl(t)) return t;
             // العربية من مواقع الحروف، لأن ترتيبها داخل الملف كثيراً ما يكون مقلوباً
             StringBuilder b = new StringBuilder();
             for (Word w : words(page)) b.append(w.t).append(' ');
             return java.text.Normalizer.normalize(b, java.text.Normalizer.Form.NFKC);
         } catch (Exception | OutOfMemoryError e) { closeText(); return ""; }
+    }
+    private static int letters(String t) { int n = 0; for (int i = 0; i < t.length(); i++) if (Character.isLetter(t.charAt(i))) n++; return n; }
+    private static String picId;
+    private static boolean pics;
+    /** هل الملف صور ممسوحة أو كوميكس؟ نفحص عينة من الصفحات: صورة كبيرة ونص قليل جداً */
+    private static boolean pictures() throws IOException {
+        if (curId.equals(picId)) return pics;
+        int n = cur.getNumberOfPages(), k = Math.min(8, n), hit = 0;
+        for (int i = 0; i < k; i++) {
+            int p = (int) ((long) i * n / k);
+            if (area(cur.getPage(p).getResources() == null ? null : cur.getPage(p).getResources().getCOSObject(), 0) < 250000) continue;
+            PDFTextStripper s = new PDFTextStripper();
+            s.setStartPage(p + 1);
+            s.setEndPage(p + 1);
+            if (letters(s.getText(cur)) < 80) hit++;
+        }
+        picId = curId;
+        return pics = hit * 4 >= k * 3;
+    }
+    private static long area(COSDictionary res, int deep) {
+        long a = 0;
+        COSBase x = res == null ? null : res.getDictionaryObject(COSName.XOBJECT);
+        if (x instanceof COSDictionary) for (COSName n : ((COSDictionary) x).keySet()) {
+            COSBase o = ((COSDictionary) x).getDictionaryObject(n);
+            if (!(o instanceof COSDictionary)) continue;
+            COSDictionary d = (COSDictionary) o;
+            a += (long) Math.max(0, d.getInt(COSName.WIDTH)) * Math.max(0, d.getInt(COSName.HEIGHT));
+            COSBase r = d.getDictionaryObject(COSName.RESOURCES);
+            if (deep < 2 && r instanceof COSDictionary) a += area((COSDictionary) r, deep + 1);
+        }
+        return a;
     }
     // ---- الكلمات ومواقعها، والبحث. الوحدة: عرض الصفحة المعروضة = 1000 ----
     private static final class Word { float x, y, w, h; String t; }
