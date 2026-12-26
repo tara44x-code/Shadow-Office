@@ -1,7 +1,8 @@
 // القارئ: صفحات، تقليب مثل الكتاب، فلاتر، فهرس، تكبير
-import { h, ib, icon, sheet, toast, Native, b64, $$, layers } from './util.js';
+import { h, ib, icon, sheet, toast, Native, b64, $$, layers, menu, exportFile, safeName } from './util.js';
 import { settings as S, setS, getBody, put } from './db.js';
-import { pages, nextOf, innerList, margins, parse } from './library.js';
+import { exportDoc } from './writer.js';
+import { pages, srcOf, nextOf, innerList, margins, parse } from './library.js';
 import { importFile } from './home.js';
 import { nar, step, voicesUi, whyUi, exportUi } from './speech.js';
 import { FILTERS, EFFECTS, filterOf, effectOf } from './filters.js';
@@ -24,8 +25,9 @@ export async function openReader(meta, nav) {
   const book = h('div', { class: 'book' }, B, A, flapSh, flap);
   const lens = h('div', { class: 'lens' }, book), over = h('div', { class: 'over' }), stage = h('div', { class: 'stage' }, lens, over);
   const range = h('input', { type: 'range', min: 1, value: 1, 'aria-label': 'رقم الصفحة', dir: rtl ? 'rtl' : 'ltr' }), label = h('output', {}, '');
+  const shBtn = ib('share', 'مشاركة', () => share());
   const bmBtn = ib('mark2', 'علامة على الصفحة', () => mark());
-  const top = h('header', { class: 'bar rd-top' }, ib('back', 'رجوع', () => nav.back()), h('h1', {}, meta.name), bmBtn, ib('list', 'الفهرس والعلامات', () => toc()));
+  const top = h('header', { class: 'bar rd-top' }, ib('back', 'رجوع', () => nav.back()), h('h1', {}, meta.name), shBtn, bmBtn, ib('list', 'الفهرس والعلامات', () => toc()));
   const bottom = h('footer', { class: 'rd-bot' }, h('div', { class: 'rd-seek' }, range, label),
     h('div', { class: 'rd-tools' }, tool('filter', 'الفلاتر', filtersUi), tool('page', 'التقليب', effectsUi), isPdf ? tool('view', 'العرض', viewUi) : tool('text', 'الخط', fontUi), tool('auto', 'تلقائي', autoTurn), isMag ? tool('mag', 'الفصل التالي', () => following(true)) : tool('voice', 'صوت', voice)));
   const root = h('main', { class: 'reader' + (isMag ? ' magr' : '') }, stage, top, bottom);
@@ -70,7 +72,7 @@ export async function openReader(meta, nav) {
     const L = leaves(A).map(clean1), C = chapterBlocks(), i = here(), len = a => a.reduce((x, y) => x + y.length, 0), o = [], s = C.filter(x => x <= i).pop(); if (s != null) { const e = C.find(x => x > s) ?? L.length, a = L.slice(s, e); o.push({ t: L[s].slice(0, 40), src: { blocks: a }, chars: len(a) }); } o.push({ t: 'الملف كله', src: { blocks: L }, chars: len(L) }); exportUi(meta.name, o);
   }
 
-  const fail = (...x) => { stage.replaceChildren(h('div', { class: 'empty solo' }, ...x)); bottom.remove(); bmBtn.remove(); P = null; };
+  const fail = (...x) => { stage.replaceChildren(h('div', { class: 'empty solo' }, ...x)); bottom.remove(); bmBtn.remove(); shBtn.remove(); P = null; };
   async function init() {
     if (isPdf) {
       try { P = await pages(meta); } catch (e) { return fail(h('p', {}, e.message)); }
@@ -268,6 +270,12 @@ export async function openReader(meta, nav) {
     draw(); sheet('العرض', box).el.classList.add('clear');
   }
   function mark() { const m = new Set(meta.marks || []); const pp = pn(page), hit = (views?.[page] || [pp]).filter(x => m.has(x)); hit.length ? hit.forEach(x => m.delete(x)) : m.add(pp); meta.marks = [...m].sort((a, b) => a - b); put(meta); info(); toast(!hit.length ? 'انحفظت العلامة' : 'انحذفت العلامة'); }
+  // الصفحة كصورة، أو الملف كله
+  async function sharePage(p) { try { const b = await (await fetch(await P.url(p, 1600))).blob(), u = new Uint8Array(await b.arrayBuffer()), x = u[0] === 0x89 ? 'png' : u[0] === 0x52 ? 'webp' : u[0] === 0x47 ? 'gif' : 'jpeg'; exportFile(`${safeName(meta.name)} - ${p + 1}.${x === 'jpeg' ? 'jpg' : x}`, 'image/' + x, u, true); } catch { toast('تعذّرت مشاركة الصفحة'); } }
+  function share() {
+    if (!isPdf) return menu('مشاركة ' + meta.name, [['doc', 'ملف وورد', () => exportDoc(meta, 'docx', true)], ['text', 'نص فقط', () => exportDoc(meta, 'txt', true)]]); if (!P) return;
+    const v = views?.[page] || [pn(page)]; menu('مشاركة ' + meta.name, [...(strip ? [page] : v).map(p => ['image', `الصفحة ${p + 1} كصورة`, () => sharePage(p)]), meta.uri ? ['share', 'الملف كله', () => Native.shareSrc(srcOf(meta), meta.src || meta.name + (isMag ? '.cbz' : '.pdf'))] : ['share', 'الملف كله', async () => exportFile(meta.name + (isMag ? '.cbz' : '.pdf'), isMag ? 'application/zip' : 'application/pdf', new Uint8Array(await (await getBody(meta.id)).arrayBuffer()), true)]]);
+  }
   function toc() {
     const row = (t, p, c = '') => h('button', { type: 'button', class: c, onclick: () => { close(); jump(p); } }, h('span', {}, t), h('small', {}, p + 1));
     const m = (meta.marks || []).filter(p => p < N);

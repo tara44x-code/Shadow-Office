@@ -43,10 +43,6 @@ main{height:100%;display:flex;flex-direction:column;overflow:hidden}
 .nav button i{padding:2px 14px;border-radius:14px}.nav .on{color:var(--ink);font-weight:700}.nav .on i{background:var(--hi);color:var(--on-hi)}
 .nav .add{width:54px;height:54px;border-radius:18px;background:var(--ink);color:var(--bg);margin:auto;place-items:center}
 .sec{font-size:1.05rem;margin:14px auto 10px}
-.tpls{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:14px}
-.tpl{text-align:start}.tpl b{display:block;margin-top:8px}.tpl small{color:var(--dim)}
-.mini{height:150px;overflow:hidden;border-radius:12px;background:#fff;color:#1c1d1a;box-shadow:var(--shadow);border:1px solid var(--line);padding:12px;font-size:7px;line-height:1.5;pointer-events:none}
-.mini h1{font-size:12px}.mini h2{font-size:9px;margin-top:4px}.mini table{border-collapse:collapse;width:100%}.mini td{border:1px solid #ccc;padding:1px 3px;height:14px}.mini ul,.mini ol{margin:0;padding-inline-start:14px}.mini.sheet{padding:0}.mini.sheet td{height:21px;font-size:8px}
 .seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:var(--card);padding:5px;border-radius:16px;border:1px solid var(--line)}
 .seg button{min-height:64px;border-radius:12px;display:grid;justify-items:center;align-content:center;font-size:.9rem}.seg .on{background:var(--hi);color:var(--on-hi);font-weight:700}
 .card{background:var(--card);border-radius:16px;padding:4px 14px;margin-top:10px;box-shadow:var(--shadow)}
@@ -157,3 +153,4 @@ main{height:100%;display:flex;flex-direction:column;overflow:hidden}
 .askbar{display:flex;align-items:center;gap:12px;width:100%;margin-top:12px;padding:12px 16px;border-radius:16px;background:var(--ink);color:var(--bg);text-align:start}.askbar i{color:var(--hi)}[data-theme=light] .askbar i{color:#dfee4e}[data-theme=dark] .askbar i{color:#80632f}.askbar b{display:block}.askbar small{opacity:.75;font-size:.84rem}.askbar i svg{width:28px;height:28px}
 .askwait{margin-top:12px;padding:14px 16px;border-radius:16px;background:var(--card);border:2px solid var(--brass)}.askwait .row{flex-wrap:wrap;margin-top:10px}.clip2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 textarea.field{font:inherit;color:inherit;resize:none;padding:12px 14px;line-height:1.6;margin:8px 0 12px;display:block}.wide2{width:100%;margin-bottom:10px}
+.shareapp{width:100%;margin-bottom:12px}

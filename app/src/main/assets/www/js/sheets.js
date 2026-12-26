@@ -22,7 +22,7 @@ export async function openSheet(meta, nav) {
     h('button', { class: 'ib tx bold', type: 'button', 'aria-label': 'عريض', onclick: () => fmtSel((x, on) => { x.b = on.b ? 0 : 1; }) }, 'B'), ib('mark', 'لون الخلية', bg), ib('right', 'يمين', () => al('right')), ib('center', 'وسط', () => al('center')), ib('left', 'يسار', () => al('left')),
     h('button', { class: 'ib tx', type: 'button', 'aria-label': 'فواصل الآلاف', onclick: () => nf(',') }, '1,000'), h('button', { class: 'ib tx', type: 'button', 'aria-label': 'خانتان عشريتان', onclick: () => nf('.00') }, '.00'), h('button', { class: 'ib tx', type: 'button', 'aria-label': 'نسبة مئوية', onclick: () => nf('%') }, '%'), h('hr'), ib('sort', 'ترتيب', sort), ib('trash', 'مسح الخلايا', () => { snap(); each(k => delete s.cells[k]); done(); }));
   bar.addEventListener('mousedown', e => e.preventDefault());
-  const root = h('main', { class: 'editor' }, h('header', { class: 'bar' }, ib('back', 'رجوع', () => nav.back()), h('div', { class: 'ttl' }, title, stat), ib('more', 'المزيد', more)), h('form', { class: 'fxbar', onsubmit: e => { e.preventDefault(); commit(); move(1, 0); inp.focus(); start(); } }, name, inp, ib('check', 'تم', () => { commit(); inp.blur(); })), wrap, bar);
+  const root = h('main', { class: 'editor' }, h('header', { class: 'bar' }, ib('back', 'رجوع', () => nav.back()), h('div', { class: 'ttl' }, title, stat), ib('share', 'مشاركة', share), ib('more', 'المزيد', more)), h('form', { class: 'fxbar', onsubmit: e => { e.preventDefault(); commit(); move(1, 0); inp.focus(); start(); } }, name, inp, ib('check', 'تم', () => { commit(); inp.blur(); })), wrap, bar);
 
   function build() {
     tds = {}; const f = document.createDocumentFragment(), hd = h('tr', {}, h('th', { class: 'corner' }));
@@ -83,6 +83,7 @@ export async function openSheet(meta, nav) {
   function colMenu(c) { if (editing) commit(); cur = [0, c]; end = [R - 1, c]; mark(); const w = x => () => { snap(); (s.w ||= {})[c] = Math.max(48, Math.min(320, (s.w[c] || 96) + x)); build(); dirty(); }; menu('العمود ' + colName(c), [['plus', 'توسيع', w(40)], ['x', 'تضييق', w(-30)]]); }
   async function rename() { const n = await ask('اسم الملف', meta.name); if (n) { meta.name = n; title.textContent = n; await put(meta); } }
   const exp = (k, sh) => async () => { await flush(); try { await exportSheet(meta, k, sh); } catch (e) { toast('تعذّر التصدير: ' + e.message); } };
+  function share() { menu('مشاركة ' + meta.name, [['sheet', 'ملف إكسل', exp('xlsx', true)], ['text', 'ملف CSV', exp('csv', true)], ['pdf', 'PDF (احفظه من نافذة الطباعة ثم شاركه)', exp('pdf')]]); }
   function more() { menu(meta.name, [['spark', 'اطلب من كلود', async () => { await flush(); askUi(meta); }], ['save', 'حفظ كملف إكسل', exp('xlsx')], ['pdf', 'طباعة أو حفظ PDF', exp('pdf')], ['doc', 'حفظ CSV', exp('csv')], ['share', 'مشاركة ملف إكسل', exp('xlsx', true)], ['edit', 'إعادة التسمية', rename]]); }
   const vis = () => document.hidden && flush();
   return { root, mounted() { document.addEventListener('visibilitychange', vis); build(); }, async leave() { document.removeEventListener('visibilitychange', vis); await flush(); } };

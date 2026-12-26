@@ -268,12 +268,17 @@ public class MainActivity extends Activity {
     }
 
     // ---- فتح ملف من تطبيق آخر ----
+    @SuppressWarnings("deprecation")
     private void receive(Intent i) {
-        if (i != null && Intent.ACTION_SEND.equals(i.getAction()) && i.getStringExtra(Intent.EXTRA_TEXT) != null) { // نص مُشارك إلى التطبيق
+        if (i != null && Intent.ACTION_SEND.equals(i.getAction()) && i.getStringExtra(Intent.EXTRA_TEXT) != null && i.getParcelableExtra(Intent.EXTRA_STREAM) == null) { // نص مُشارك إلى التطبيق
             try { incomingName = new JSONObject().put("text", i.getStringExtra(Intent.EXTRA_TEXT)).put("name", String.valueOf(i.getStringExtra(Intent.EXTRA_SUBJECT))).toString(); } catch (Exception e) { return; }
             i.setAction(Intent.ACTION_MAIN);
             js("window.appReady&&appIncoming()");
             return;
+        }
+        if (i != null && Intent.ACTION_SEND.equals(i.getAction())) { // ملف من زر المشاركة في تطبيق آخر
+            Uri f = i.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (f != null) i.setAction(Intent.ACTION_VIEW).setDataAndType(f, i.getType());
         }
         if (i == null || !Intent.ACTION_VIEW.equals(i.getAction()) || i.getData() == null || !"content".equals(i.getData().getScheme())) return;
         final Uri u = i.getData();
@@ -535,6 +540,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void magOpen(String job, String src, String pw) { new Thread(null, () -> reply(job, lib.inspect(src, pw)), "mag", 8 << 20).start(); }
         @JavascriptInterface public void forget(String id, String src) { closePdf(); links.remove(id); lib.forget(id, src); }
         @JavascriptInterface public void volKeys(boolean on) { volKeys = on; }
+        @JavascriptInterface public void shareText(String t) { runOnUiThread(() -> { pickAt = SystemClock.elapsedRealtime(); startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, t), null)); }); }
         @JavascriptInterface public void shareSrc(String src, String name) {
             new Thread(() -> {
                 try {

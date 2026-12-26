@@ -32,7 +32,7 @@ export async function openWriter(meta, nav) {
     t('ul', 'قائمة نقطية', () => cmd('insertUnorderedList'), 'insertUnorderedList'), t('ol', 'قائمة مرقمة', () => cmd('insertOrderedList'), 'insertOrderedList'), t('sheet', 'جدول', table), t('image', 'صورة', image), t('dir', 'اتجاه الكتابة', flip), t('clean', 'إزالة التنسيق', () => cmd('removeFormat')));
   bar.addEventListener('mousedown', e => e.preventDefault());
   const scroller = h('div', { class: 'scroll' }, ed);
-  const root = h('main', { class: 'editor' }, h('header', { class: 'bar' }, ib('back', 'رجوع', () => nav.back()), h('div', { class: 'ttl' }, title, stat), ib('book', 'وضع القراءة', async () => { await flush(); nav.go('read', meta.id); }), ib('search', 'بحث واستبدال', find), ib('more', 'المزيد', more)), scroller, bar);
+  const root = h('main', { class: 'editor' }, h('header', { class: 'bar' }, ib('back', 'رجوع', () => nav.back()), h('div', { class: 'ttl' }, title, stat), ib('book', 'وضع القراءة', async () => { await flush(); nav.go('read', meta.id); }), ib('search', 'بحث واستبدال', find), ib('share', 'مشاركة', share), ib('more', 'المزيد', more)), scroller, bar);
 
   let dirty = false, saving = Promise.resolve();
   const save = () => { if (!dirty) return saving; dirty = false; meta.t = Date.now(); meta.pv = ed.textContent.replace(/\s+/g, ' ').trim().slice(0, 90); return saving = put(meta, { html: ed.innerHTML, dir: ed.dir }).then(count, () => { dirty = true; stat.textContent = 'لم يُحفظ! المساحة ممتلئة'; }); };
@@ -82,6 +82,7 @@ export async function openWriter(meta, nav) {
     scroller.before(h('form', { class: 'find', onsubmit: e => { e.preventDefault(); next(); } }, a, h('button', { class: 'btn', type: 'submit' }, 'التالي'), b, h('button', { class: 'btn', type: 'button', onclick: all }, 'استبدال الكل'), o)); a.focus();
   }
   const exp = (k, s) => async () => { await flush(); try { await exportDoc(meta, k, s); } catch (e) { toast('تعذّر التصدير: ' + e.message); } };
+  function share() { menu('مشاركة ' + meta.name, [['doc', 'ملف وورد', exp('docx', true)], ['text', 'نص فقط', exp('txt', true)], ['pdf', 'PDF (احفظه من نافذة الطباعة ثم شاركه)', exp('pdf')]]); }
   function more() { menu(meta.name, [['spark', 'اطلب من كلود', async () => { await flush(); askUi(meta); }], ['save', 'حفظ كملف وورد', exp('docx')], ['pdf', 'طباعة أو حفظ PDF', exp('pdf')], ['doc', 'حفظ كنص', exp('txt')], ['share', 'مشاركة ملف وورد', exp('docx', true)], ['edit', 'إعادة التسمية', rename]]); }
   const vis = () => document.hidden && flush();
   return { root, mounted() { document.addEventListener('selectionchange', sel); document.addEventListener('visibilitychange', vis); document.execCommand('defaultParagraphSeparator', false, 'p'); count(); }, async leave() { document.removeEventListener('selectionchange', sel); document.removeEventListener('visibilitychange', vis); await flush(); } };

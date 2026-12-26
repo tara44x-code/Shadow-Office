@@ -9,7 +9,7 @@ import { link, scanAll, pages, parse } from './library.js';
 import { bindAsk, parseAnswer, take, open as openAnswer, build } from './ask.js';
 import { autoUpdate } from './about.js';
 import { openReader } from './reader.js';
-import { GUIDE } from './templates.js';
+import { GUIDE } from './guide.js';
 
 const mq = matchMedia('(prefers-color-scheme: dark)');
 export function applyTheme() {
